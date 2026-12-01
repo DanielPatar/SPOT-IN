@@ -16,7 +16,13 @@ process.env.APP_URL = `http://127.0.0.1:${process.env.E2E_PORT ?? 3100}`;
 async function main() {
   await migrate(url, { reset: true, quiet: true });
   const { seed } = await import("../scripts/seed");
-  const { closeDb } = await import("../src/lib/db");
+  const { closeDb, db } = await import("../src/lib/db");
+  // The demo scripts use fixed dates (event 12–14 Dec 2026, balance request 21 Nov 2026).
+  // Pin the app clock to the day they were written so they keep passing once those dates are in the past.
+  const offsetMs = new Date("2026-11-06T03:00:00Z").getTime() - Date.now();
+  await db()`
+    insert into settings (key, value, changed_at) values ('demo_clock_offset_ms', ${JSON.stringify(offsetMs)}::jsonb, now())
+    on conflict (key) do update set value = excluded.value, changed_at = now()`;
   await seed();
   await closeDb();
 }
