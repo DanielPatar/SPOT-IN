@@ -220,8 +220,15 @@ describe("M13 agreement, M14 payments, M15/M16 documents and ledger", () => {
     await acceptAgreement(c.v.owner, bookingId, { checked: true, typedName: "budi" });
     const [dep] = await db()`select id from payment_requests where booking_id = ${bookingId}`;
     const payId = await startPayment(c.o.owner, String(dep!.id), "test_va");
-    const [p] = await db()`select provider_ref, amount, instructions from payments where id = ${payId}`;
-    expect(String((p!.instructions as { vaNumber: string }).vaNumber)).toMatch(/^8808\d{10}$/);
+    // Default VA bank is BCA; a different bank gives a new charge with that bank's prefix.
+    const bni = await startPayment(c.o.owner, String(dep!.id), "test_va", "bni");
+    const [pb] = await db()`select instructions, status from payments where id = ${bni}`;
+    expect(pb!.instructions).toMatchObject({ channel: "bni" });
+    expect(String((pb!.instructions as { vaNumber: string }).vaNumber)).toMatch(/^8808\d{12}$/);
+    expect(String((await db()`select status from payments where id = ${payId}`)[0]!.status)).toBe("expired");
+    const payId2 = await startPayment(c.o.owner, String(dep!.id), "test_va", "bca");
+    const [p] = await db()`select provider_ref, amount, instructions from payments where id = ${payId2}`;
+    expect(String((p!.instructions as { vaNumber: string }).vaNumber)).toMatch(/^39010\d{11}$/);
     const cb = simulatedCallback(String(p!.provider_ref), Number(p!.amount), "paid", await now());
     expect(await handleCallback(cb.payload, cb.signature)).toBe("processed");
     expect(await handleCallback(cb.payload, cb.signature)).toBe("duplicate");
@@ -233,11 +240,11 @@ describe("M13 agreement, M14 payments, M15/M16 documents and ledger", () => {
     expect((await reconcile(bookingId)).ok).toBe(true);
   });
 
-  it("AC-M15/M16-1: receipt titled not a tax invoice, PILOT- number, venue lines and a separate Spot-In fee line", async () => {
+  it("AC-M15/M16-1: receipt titled not a tax invoice, INV- number, venue lines and a separate Spot-In fee line", async () => {
     const c = await setup();
     const { bookingId } = await confirmBooking(c);
     const [r] = await db()`select id, number, lines, amount from receipts where booking_id = ${bookingId}`;
-    expect(String(r!.number)).toMatch(/^PILOT-[0-9A-F]{4}-00001$/);
+    expect(String(r!.number)).toMatch(/^INV-[0-9A-F]{4}-\d{6}-00001$/);
     expect((r!.lines as { label: string; amount: number }[]).map((l) => l.label)).toEqual(["Uang muka sewa ruang dan layanan tambahan", "PPN", "Biaya layanan Spot-In"]);
     expect((r!.lines as { amount: number }[]).reduce((s, l) => s + l.amount, 0)).toBe(47_385_000);
     const pdf = await receiptPdf(String(r!.id));

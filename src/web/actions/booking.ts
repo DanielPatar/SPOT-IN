@@ -99,7 +99,7 @@ export async function agreementAction(_: ActionState, form: FormData): Promise<A
 export async function startPaymentAction(_: ActionState, form: FormData): Promise<ActionState> {
   return run(async () => {
     const a = await actor();
-    const paymentId = await bookings.startPayment(a, str(form, "requestId"), str(form, "method") as "test_va");
+    const paymentId = await bookings.startPayment(a, str(form, "requestId"), str(form, "method") as "test_va", str(form, "channel") || null);
     redirect(`/pemesanan/${str(form, "bookingId")}/bayar/${str(form, "requestId")}?payment=${paymentId}`);
   });
 }

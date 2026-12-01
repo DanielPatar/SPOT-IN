@@ -1,7 +1,7 @@
 # Spot-In
 
-Web marketplace connecting event organizers with malls, venues and space owners in Indonesia.
-This repository is the **course pilot MVP** described in [`docs/PRD.md`](docs/PRD.md) (v1.2). Rules for
+Web marketplace connecting event organizers with malls, venues and space owners in **DKI Jakarta** (all times WIB).
+This repository is the **course pilot MVP** described in [`docs/PRD.md`](docs/PRD.md) (v1.3); how it is built is in [`docs/DESIGN.md`](docs/DESIGN.md). Rules for
 contributors and coding agents are in [`AGENTS.md`](AGENTS.md); requirement status lives in
 [`docs/features.json`](docs/features.json).
 
@@ -10,7 +10,7 @@ D1 venue onboarding, D2 search and enquiry, D3 quotes and revisions, D4 backup q
 sandbox deposit, D5 documents, balance, event page and QR check-in, D6 post-event window and release,
 D7 cancellations. Per-requirement status is in `docs/features.json`.
 
-Also built on top of the PRD (UI v2, see [`docs/DESIGN-v2.md`](docs/DESIGN-v2.md)):
+Also built (PRD v1.3, see [`docs/DESIGN.md`](docs/DESIGN.md)):
 
 - **Venue catalog** (`/katalog`): DKI Jakarta open spaces with floor plans (denah) and a budget-tier
   estimate, imported from `data/katalog/openspace-dki.csv`; catalog venues also show up in area search.

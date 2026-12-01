@@ -8,7 +8,7 @@ import { getSession, memberships } from "@/web/session";
 import { cities } from "@/server/search";
 import { SPACE_TYPES } from "@/server/listings";
 import { EVENT_TYPES } from "@/server/enquiries";
-import { REGIONS, citiesOutsideRegions } from "@/lib/regions";
+import { REGIONS, SEARCH_CITIES } from "@/lib/regions";
 import { HeroStage } from "@/components/HeroStage";
 import { Reveal } from "@/components/Reveal";
 import { ScrollFx } from "@/components/ScrollFx";
@@ -28,7 +28,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   }
   const open = registrationOpen();
   const discovery = eventDiscoveryOn();
-  const cityList = (await cities()).map((c) => String(c.city));
+  // Only DKI cities with published spaces (PRD v1.3); older non-DKI rows are not shown.
+  const cityList = (await cities()).map((c) => String(c.city)).filter((c) => SEARCH_CITIES.includes(c));
   const catalog = (await listCatalog()).slice(0, 4);
   const how = [1, 2, 3] as const;
   return (
@@ -38,7 +39,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <HeroStage
         slides={imagery.heroSlides}
         regions={REGIONS}
-        otherCities={citiesOutsideRegions(cityList)}
+        otherCities={[...SEARCH_CITIES]}
         eventTypes={EVENT_TYPES.filter((x) => x !== "other").map((x) => ({ value: x, label: t(`eventTypes.${x}`) }))}
         spaceTypes={SPACE_TYPES.filter((x) => x !== "other").map((x) => ({ value: x, label: t(`spaceTypes.${x}`) }))}
         defaultCity={REGIONS[0]}

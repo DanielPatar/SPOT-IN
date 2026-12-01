@@ -3,16 +3,17 @@
 | | |
 |---|---|
 | **Product** | Spot-In — web marketplace connecting event organizers with malls, venues and space owners, with public event pages and registration for booked events |
-| **Version** | 1.2 (draft for review) |
-| **Date** | 5 November 2026 |
+| **Version** | 1.3 |
+| **Date** | 2 December 2026 |
 | **Team / context** | Group4 — small student team; MVP is a course project graded on this PRD, the build and a live demo, followed by a small invite-only pilot |
-| **Launch market** | Indonesia (IDR, Bahasa Indonesia) |
-| **Status** | Draft — open questions in §15 |
+| **Launch market** | DKI Jakarta, Indonesia (IDR, Bahasa Indonesia, WIB only) |
+| **Status** | Living document — reflects the app live at spot-in-kapsel.vercel.app; open questions in §15 |
 
 ### Change log
 
 | Version | Date | Change |
 |---|---|---|
+| 1.3 | 2 Dec 2026 | Brought the PRD in line with what is built and live (see §1.5). **Jakarta only**: venue and organization cities come from the five DKI cities plus Kepulauan Seribu, a property's area from that city's kecamatan, and every time is WIB (the time-zone choice is removed). Accepted the three proposed amendments: open registration (`REGISTRATION_MODE`, FR-M1-11, FR-M38-02), visitor event discovery "Jelajah acara" (`EVENT_DISCOVERY`, FR-M28-05) and the price counter-offer (FR-M12-06). New modules: M40 venue catalog of DKI open spaces with floor plans and budget tiers, M41 UI and brand (Peerspace-style layout, purple brand, pin logo, home search "Apa / Di mana / Kapan"). Payments: a checkout-style page (VA per bank, QRIS, e-wallet, saved test card) still running in test mode; receipts numbered `INV-` and credit notes `CN-`. |
 | 1.2 | 5 Nov 2026 | Applied the 22 decisions of the critical review (`docs/PRD-review.md`; traceability in Appendix A). The MVP is now a **course pilot**: one venue-booking loop end to end, sandbox payments only, pilot mode on every document, email only, Bahasa Indonesia only, no sensitive identity or bank data, OpenStreetMap and PostgreSQL only, minimal back office. The events side is reduced to unlisted "pilot demo" pages with free RSVP and a QR pass for events booked on Spot-In. Also cut from the MVP under decision #1 (one demo loop): site visits, reviews, change requests, claims and disputes, security deposits, handover records, roadshows. All cut features stay in the Phase 2/3 backlog (§7.20) and keep their v1.1 requirement IDs; their detailed v1.1 wording is archived in `docs/archive/PRD-v1.1.md`. New: backup quotes on held dates, a business-day definition, release after the post-event window, pilot NFRs, a demo script as the acceptance standard. |
 | 1.1 | 5 Nov 2026 | Added the public events side (listings, discovery, RSVP, check-in) and paid ticketing (Phase 2). |
 | 1.0 | 30 Oct 2026 | Venue marketplace: request → quote → contract → escrowed payment → event → payout. |
@@ -90,10 +91,29 @@ In the MVP these fees are computed and shown in the sandbox ledger so the money 
 | **Ledger** | Spot-In's internal record of amounts paid, held, released and refunded per booking. |
 | **Event page** | The page for a booked event, unlisted in the MVP. |
 | **Registration / pass** | A free sign-up to an event page / the QR admission for one attendee. |
-| **Business day** | Monday–Friday excluding Indonesian national holidays and cuti bersama, in the property's time zone (§11.6). |
+| **Business day** | Monday–Friday excluding Indonesian national holidays and cuti bersama, in WIB (§11.6). |
 | **Pilot mode** | The set of rules that mark all MVP output as practice, collect only minimal data and limit access to invited users (§7.19). |
 
 ---
+
+### 1.5 What changed in v1.3
+
+v1.2 described a closed course pilot for all of Indonesia. Since then the team has opened the app to the public and narrowed it to Jakarta. v1.3 records those decisions so the PRD stays the source of truth:
+
+| Area | v1.2 | v1.3 |
+|---|---|---|
+| Market | Indonesia; WIB/WITA/WIT per property | **DKI Jakarta only**; every time is **WIB** (Asia/Jakarta) |
+| City and area | Free text with suggestions | Dropdowns: city (Jakarta Pusat, Utara, Barat, Selatan, Timur, Kepulauan Seribu), then the **kecamatan** of that city (FR-M4-01, FR-M2-15) |
+| Access | Invite-only pilot | `REGISTRATION_MODE=open` in production: anyone can sign up as venue or organizer; all other pilot safeguards stay (FR-M38-02) |
+| Audiences | Organizers and venues; attendees via a link | Adds **visitors** who browse live events by area with a map ("Jelajah acara", FR-M28-05) |
+| Price talk | Revision request with comments | Revision request may carry a proposed total ("Nego harga", FR-M12-06) and the deal shows its stage (Permintaan → Diskusi → Penawaran → Nego harga → Sepakat) |
+| Search area ("Di mana?") | Jabodetabek regions (Jakarta, Bogor, Depok, Tangerang, Bekasi) plus listed cities | **Jakarta** (all DKI) plus the six DKI cities, on the home search, search filters and Jelajah acara (FR-M7-01) |
+| Discovery of spaces | Published listings only | Plus the **venue catalog** of DKI open spaces with floor plans and 💰 budget tiers, also shown in area search (M40) |
+| Look and feel | Green design system from the v1.2 mock-ups | Peerspace-style layout, purple brand `#5b2bd8`, pin logo, mascot Spotin (M41) |
+| Payment page | List of test methods and simulate buttons | Checkout-style page: bank VA with copy and how-to-pay steps, QRIS code, e-wallet, saved test card, "Saya sudah membayar"; still test mode only (FR-M14-01) |
+| Receipt numbers | `PILOT-` prefix | `INV-` receipts and `CN-` credit notes; PDFs keep the PILOT watermark (FR-M15-02) |
+
+Pilot mode itself (§7.19) is unchanged: test-mode payments only, PILOT watermark on every PDF, the data rule, 18+ and consent.
 
 ## 2. Market research and feature inventory
 
@@ -434,7 +454,7 @@ Requirement IDs use `FR-<module>-<nn>` and keep their v1.1 numbers where a requi
 | FR-M1-08 | Account deletion: the user can request deletion in settings; it is blocked while the user is the only Owner of an organization with an active booking; on completion personal fields are erased and authored records show "Deleted user". |
 | FR-M1-09 | Consent capture at sign-up: Spot-In pilot terms, privacy and pilot notice (FR-M38-03); stored with version and timestamp. No marketing opt-in in the pilot. |
 | FR-M1-10 | Quick attendee account: registering for an event page creates an account from name + email, completed by clicking the emailed verification link; no password needed. |
-| FR-M1-11 | Sign-up is limited to invited emails (FR-M38-02), except quick attendee accounts created through an event-page link. *Proposed amendment (public launch): when `REGISTRATION_MODE=open`, anyone may sign up; see FR-M38-02.* |
+| FR-M1-11 | Sign-up is limited to invited emails (FR-M38-02), except quick attendee accounts created through an event-page link. *(v1.3, accepted) When `REGISTRATION_MODE=open` (production), anyone may sign up; see FR-M38-02.* |
 
 ### 7.2 M2 — Organizations and roles
 
@@ -448,6 +468,7 @@ Requirement IDs use `FR-<module>-<nn>` and keep their v1.1 numbers where a requi
 | FR-M2-09 | Removing a member requires choosing who takes over their open enquiries, quotes and bookings (default: an Owner). |
 | FR-M2-10 | Organization audit log of membership, role and threshold changes and attendee-list exports. |
 | FR-M2-14 | Roles and permissions as in §4.3, enforced server-side; a direct URL to a record of another organization returns a permission error without revealing whether the record exists. |
+| FR-M2-15 | *(v1.3)* An organization's city, when given, is chosen from the same DKI city dropdown as FR-M4-01. |
 
 ### 7.3 M3 — Verification
 
@@ -462,7 +483,7 @@ Requirement IDs use `FR-<module>-<nn>` and keep their v1.1 numbers where a requi
 
 | ID | Requirement |
 |---|---|
-| FR-M4-01 | Property fields: name, type (mall, hall/venue building, convention centre, outdoor site, other), address text, city and area (from a list), **map pin (required)**, time zone (WIB/WITA/WIT, prefilled from the pin and editable), operating hours, parking and transport notes, loading access notes, house rules, photos. |
+| FR-M4-01 | Property fields: name, type (mall, hall/venue building, convention centre, outdoor site, other), address text, **city** (dropdown: Jakarta Pusat, Jakarta Utara, Jakarta Barat, Jakarta Selatan, Jakarta Timur, Kepulauan Seribu), **area** (dropdown of the kecamatan in the chosen city, optional), **map pin (required)**, operating hours, parking and transport notes, loading access notes, house rules, photos. There is no time-zone field: every property is in WIB. *(v1.3; v1.2 had free-text city and a WIB/WITA/WIT choice.)* The server rejects a city outside DKI or a kecamatan that doesn't belong to the city. |
 | FR-M4-02 | Space types: atrium, booth/promo spot, pop-up unit, event hall/ballroom, function/meeting room, outdoor area, other. |
 | FR-M4-03 | Space fields: name, type, level/zone (text), area (m²), ceiling height, capacity by layout (standing, theatre, classroom, banquet, booth count), power (kVA), indoor/outdoor/covered, Wi-Fi, accessibility notes, permitted activities (selling, F&B sampling, cooking/open flame, live music, vehicles), prohibited categories (text), min/max booking duration (days). |
 | FR-M4-04 | Media: up to 15 photos per space (resized server-side, WebP), a cover photo, captions; one optional video link. |
@@ -500,7 +521,7 @@ Requirement IDs use `FR-<module>-<nn>` and keep their v1.1 numbers where a requi
 
 | ID | Requirement |
 |---|---|
-| FR-M7-01 | Search (for logged-in pilot users) by city/area or distance from a point, space type, event type, dates, attendance, budget range, indoor/outdoor. |
+| FR-M7-01 | Search (for logged-in pilot users) by city/area or distance from a point (v1.3: "Di mana?" offers "Jakarta" for all of DKI and the six DKI cities; no regions outside Jakarta), space type, event type, dates, attendance, budget range, indoor/outdoor. |
 | FR-M7-02 | Filters: power ≥ kVA, permitted activities, verified only. |
 | FR-M7-03 | List view and map view (OpenStreetMap-based tiles, clustered pins); sort by relevance, indicative price, distance, newest. |
 | FR-M7-04 | When dates are given, spaces unavailable on any of those dates are hidden (toggle "Show limited availability" includes held spaces). |
@@ -550,7 +571,7 @@ Requirement IDs use `FR-<module>-<nn>` and keep their v1.1 numbers where a requi
 | FR-M12-03 | Terms: validity (default 7 days), cancellation policy (from the operator's policies), inclusions/exclusions, special terms (free text). |
 | FR-M12-04 | Quote templates per space (saved line items). |
 | FR-M12-05 | Approval: a quote at or above the operator's threshold goes Draft → Pending approval → Approved → Sent; the Owner can approve, edit (creating a new draft) or return it with a comment. |
-| FR-M12-06 | Organizer actions: Accept, Request revision (general and per-line comments), Decline (reason). *Proposed amendment (price counter-offer): the revision request may carry one optional proposed total in whole Rupiah; it is not binding and the venue answers with a new quote version or in the conversation.* |
+| FR-M12-06 | Organizer actions: Accept, Request revision (general and per-line comments), Decline (reason). *(v1.3, accepted) Price counter-offer ("Nego harga"): the revision request may carry one optional proposed total in whole Rupiah; it is not binding and the venue answers with a new quote version or in the conversation. Both sides see the deal stage: Permintaan → Diskusi → Penawaran → Nego harga → Sepakat.* |
 | FR-M12-07 | Each sent revision is a new read-only version; the organizer sees a diff from the previous version; only the latest version can be accepted. |
 | FR-M12-08 | At validity end the quote expires; the venue can re-issue. |
 | FR-M12-09 | Quote PDF download with the venue's logo, Spot-In reference and the pilot watermark. |
@@ -572,7 +593,7 @@ Requirement IDs use `FR-<module>-<nn>` and keep their v1.1 numbers where a requi
 
 | ID | Requirement |
 |---|---|
-| FR-M14-01 | Payment methods shown are the provider's **test-mode** methods: test virtual account, test QRIS, test e-wallet and test card. |
+| FR-M14-01 | *(v1.3)* The payment page looks like a standard Indonesian checkout while running in **test mode**: (a) **virtual account** with a bank choice (BCA, BNI, BRI, Mandiri, Permata), the VA number with a copy button, the exact amount and how-to-pay steps for ATM, m-banking and internet banking; (b) **QRIS** shown as a scannable QR image; (c) **e-wallet** with a wallet choice (GoPay, OVO, DANA, ShopeePay), a QR and an app prompt; (d) **card**, shown as a saved test card (brand and last 4 digits) with a 3-D Secure note. The page shows amount, booking reference and due time (WIB). In test mode the organizer confirms with "Saya sudah membayar" (or "Bayar Rp…" for card); failed and expired outcomes sit under "Opsi mode uji"; a small line says no real money moves. After payment, a confirmation screen shows the receipt number, method, paid-at time and a download link. |
 | FR-M14-02 | The payment schedule follows the accepted quote: deposit request on acceptance; balance request issued 7 days before the balance due date (FR-M15-09). |
 | FR-M14-03 | Every payment is recorded in the ledger as **held** against the booking (FR-M16-07). |
 | FR-M14-05 | Payment reminders 3 days and 1 day before each due date and on the due date. |
@@ -580,14 +601,15 @@ Requirement IDs use `FR-<module>-<nn>` and keep their v1.1 numbers where a requi
 | FR-M14-08 | Payment status and receipts visible to organizer members; receipts emailed. |
 | FR-M14-09 | Refunds are recorded in the ledger and shown as "Refund (simulated)"; no money is sent. |
 | FR-M14-12 | All payment calls go through an internal adapter so a real provider integration (Phase 2) replaces only the adapter. |
+| FR-M14-14 | *(v1.3)* No field on the payment page accepts a card number, CVV, bank account or PIN; method and bank/wallet are the only inputs (FR-M38-04). |
 | FR-M14-13 | Only test-mode API keys are accepted; the server refuses to start with live keys while pilot mode is on (FR-M38-07). If test-mode access isn't available, the adapter uses a built-in simulator with the same states (pending, paid, expired, failed). |
 
 ### 7.13 M15, M16 — Pilot documents, ledger and simulated settlement
 
 | ID | Requirement |
 |---|---|
-| FR-M15-01 | Each payment has a pilot receipt showing the venue's rental lines (with PPN if PKP) and a separate Spot-In fee line. Receipts are titled "Pilot receipt – not a tax invoice". |
-| FR-M15-02 | Receipt numbers are sequential per issuer with a `PILOT-` prefix; a cancelled receipt gets a credit note, never deletion. |
+| FR-M15-01 | Each payment has a pilot receipt showing the venue's rental lines (with PPN if PKP) and a separate Spot-In fee line. Receipts are titled "Kuitansi pilot – bukan faktur pajak" on the PDF. |
+| FR-M15-02 | *(v1.3)* Receipt numbers are `INV-<issuer>-<YYYYMM>-<sequence>` and credit notes `CN-<issuer>-<YYYYMM>-<sequence>`, sequential per issuer (v1.2: `PILOT-` prefix); a cancelled receipt gets a credit note, never deletion. The PILOT watermark on the PDF stays (FR-M38-01). |
 | FR-M15-09 | Balance request timing: issued 7 days before the balance due date (by default 21 days before the event start); if acceptance happens less than 7 days before the balance due date, it is issued immediately. |
 | FR-M15-07 | Per-booking statement (payments, refunds, fees, PPN, simulated release) downloadable as CSV and watermarked PDF. |
 | FR-M16-01 | Release rule: rental funds are released (simulated) at 10:00 property time on the first business day after the post-event window ends, if no reported problem is open (§6.10). |
@@ -623,7 +645,7 @@ Requirement IDs use `FR-<module>-<nn>` and keep their v1.1 numbers where a requi
 | FR-M28-02 | Sessions: one per booked event day, created automatically with that day's start and end times; times shown in the property's time zone. |
 | FR-M28-03 | Venue, address and map come from the booking and can't be edited on the page. External venues aren't allowed in the MVP. |
 | FR-M28-04 | Capacity is required per session and can't exceed the space's capacity for the chosen layout. |
-| FR-M28-05 | Visibility is **unlisted only**: reachable by its link, marked `noindex, nofollow`, excluded from sitemaps, search and any list of events, and with no structured data. *Proposed amendment (visitor discovery): a deployment setting `EVENT_DISCOVERY` (`off` default, `on`) lets an organizer opt a live page into the in-app list "Jelajah acara" (`/jelajah`, by area, with a map). Pages stay `noindex`, out of sitemaps and without structured data, keep the pilot label (FR-M28-17), and are unlisted unless the organizer ticks the opt-in.* |
+| FR-M28-05 | Visibility is **unlisted only**: reachable by its link, marked `noindex, nofollow`, excluded from sitemaps, search and any list of events, and with no structured data. *(v1.3, accepted) Visitor discovery: a deployment setting `EVENT_DISCOVERY` (`off` default, `on`) lets an organizer opt a live page into the in-app list "Jelajah acara" (`/jelajah`, by area, with a map). Pages stay `noindex`, out of sitemaps and without structured data, keep the pilot label (FR-M28-17), and are unlisted unless the organizer ticks the opt-in.* |
 | FR-M28-07 | Event page statuses: Draft → Live → Registration closed → Ended; or Cancelled (booking cancelled) or Removed (Admin). |
 | FR-M28-09 | Changing a session's time or the description after registrations exist asks for confirmation ("N orang akan diberi tahu") and emails registrants with what changed. |
 | FR-M28-13 | The page shows title, cover, dates and times with time-zone label, venue with map, organizer name, spots left, status, the registration form, a "Bagikan" (share) button with copy-link and a WhatsApp share link (wa.me, no API), and a "Laporkan" (report) link. |
@@ -685,7 +707,7 @@ Notification events (MVP): new enquiry; enquiry deadline approaching/expired; in
 | ID | Requirement |
 |---|---|
 | FR-M38-01 | A persistent banner "Mode pilot – pemesanan latihan, tidak mengikat, tanpa pembayaran nyata" on every page of a booking flow, and a diagonal "PILOT" watermark on every generated PDF (quotes, comparison, agreement, receipts, statements, passes). No document can be generated without it. |
-| FR-M38-02 | Invite-only access: only emails on the Admin's invite list can sign up as venue or organizer users; attendees can register only through an event-page link. *Proposed amendment (public launch): a deployment setting `REGISTRATION_MODE` (`invite` default, `open`) lets anyone sign up as a venue or organizer user. Email verification, 18+, consent, server-side permissions and every other pilot safeguard (FR-M38-01, -03 to -10) stay unchanged.* |
+| FR-M38-02 | Invite-only access: only emails on the Admin's invite list can sign up as venue or organizer users; attendees can register only through an event-page link. *(v1.3, accepted) Public launch: a deployment setting `REGISTRATION_MODE` (`invite` default, `open`) lets anyone sign up as a venue or organizer user. Email verification, 18+, consent, server-side permissions and every other pilot safeguard (FR-M38-01, -03 to -10) stay unchanged.* |
 | FR-M38-03 | Pilot notice accepted at sign-up and at registration: who runs the pilot (Group4), its purpose, the data collected, **the hosting provider and country where data is stored**, that bookings are practice runs with no real payment, the deletion date, and a contact email. Acceptance is recorded per user with the notice version. |
 | FR-M38-04 | Data rule: Spot-In has no field for, and must not collect, ID documents or photos of them, selfies, NIK, NPWP, NIB, deeds, bank account or card numbers. Phones are optional contact fields only. A pre-demo script scans the database for the blocked field types and 16-digit NIK-like or card-like numbers and reports any match. |
 | FR-M38-05 | Data lifecycle: every user can download their data (JSON) and delete their account in settings; on the pilot deletion date the Admin runs a documented job that deletes or anonymizes all pilot users' personal data and files. |
@@ -718,6 +740,26 @@ Detailed v1.1 wording of these requirements is in `docs/archive/PRD-v1.1.md` (sa
 | Scale | AI assistance, concierge, white-label portals, lead and vendor marketplaces, BNPL, insurance, public API, face-value resale, door sales, lottery presales, early payouts, merchandise, ticket revenue toward venue balance | P3 | M27, M34, M37 |
 
 ---
+
+### 7.21 M40 — Venue catalog (v1.3)
+
+| ID | Requirement |
+|---|---|
+| FR-M40-01 | A public catalog (`/katalog`) of DKI Jakarta open spaces (malls' atriums, parks, convention halls) imported from `data/katalog/openspace-dki.csv` with `npm run catalog:import`. |
+| FR-M40-02 | Each entry shows name, city and area, a photo, a **floor plan (denah)** from open sources, capacity notes and a **budget tier** of 1–4 💰 with the tier's price range explained. |
+| FR-M40-03 | Catalog entries in the searched area appear below the search results as read-only cards. They can't be booked or enquired through Spot-In; the catalog page shows the operator's own contact instead. |
+| FR-M40-04 | Sources for photos and floor plans are credited (`public/katalog-foto/README.md`). |
+
+### 7.22 M41 — UI and brand (v1.3)
+
+| ID | Requirement |
+|---|---|
+| FR-M41-01 | Layout follows Peerspace: white canvas, large photography, near-black text, one purple action colour (`#5b2bd8`, hover `#4a1fbf`, soft `#efe9fd`), Plus Jakarta Sans. |
+| FR-M41-02 | Logo: a purple location-pin symbol left of the "Spot-In" wordmark; browser tab icon uses the pin. Mascot **Spotin** (purple pin with face and hands) narrates the demo video. |
+| FR-M41-03 | Home: transparent navbar over an interactive hero with the search bar **Apa** (event type, incl. "Apa saja") / **Di mana** (regions) / **Kapan** (dates) before the results list; two-way scroll animations; role switch between organizer and venue with a slide animation. |
+| FR-M41-04 | Search results: compact filter bar (price, capacity, type, more filters), list and map side by side. |
+| FR-M41-05 | Forms use dropdowns wherever the answer comes from a fixed list (city, kecamatan, space type, event type). |
+| FR-M41-06 | Accessibility targets from §8 apply unchanged (WCAG 2.1 AA contrast, keyboard use, labels). |
 
 ## 8. Non-functional requirements (pilot)
 
@@ -885,7 +927,7 @@ Worked example (used in AC-M12-1 and AC-M16-1): rental Rp 25.000.000/day × 3 da
 
 ### 11.6 Business days and deadlines
 
-- **Business day** = Monday–Friday excluding national holidays and cuti bersama in the Admin holiday calendar (FR-M24-11), in the **property's** time zone.
+- **Business day** = Monday–Friday excluding national holidays and cuti bersama in the Admin holiday calendar (FR-M24-11), in **WIB** (v1.3: all properties are in DKI Jakarta; the code keeps the time-zone parameter so WITA/WIT can return with other cities).
 - A deadline of **N business days** ends at 23:59 of the Nth business day after the day the clock starts; the start day itself never counts.
 - Reminders are scheduled in calendar hours before the computed deadline.
 - Example: an enquiry sent Friday 16:00 WIB, with Monday a national holiday, expires Wednesday 23:59 WIB (Tuesday = day 1, Wednesday = day 2).
@@ -1160,6 +1202,7 @@ Dates are set with the course schedule (Q20).
 | **Build 1 — listings and enquiries** | M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M24 basics, M25 catalog, M38 invite-only and consent | D1 and D2 pass |
 | **Build 2 — quote to confirmed** | M12 incl. backup quotes, M13, M14 sandbox, M15/M16 ledger and receipts, M21, M38 watermarks and demo clock | D3 and D4 pass; ledger reconciliation clean |
 | **Build 3 — event and after** | M17, M18, M28/M30/M31/M32/M36, M22, M26, post-event window and release | D5–D7 pass; all §13.2 criteria pass |
+| **Post-course additions (v1.3)** | M40 catalog, M41 redesign, open registration, Jelajah acara, Nego harga, Jakarta-only + WIB, checkout-style payment page | D1–D7 still pass in Playwright; new unit tests for the Jakarta lists and payment channels |
 | **Pilot (invite-only)** | 1–3 real venues, ≥ 3 organizers, invited attendees; pilot notice live | ≥ 1 real venue quote; ≥ 20 registrations; zero blocked-data matches; no open high-risk security items |
 | **Course demo** | Demo script D1–D7 live | All scenarios pass; PRD and review log submitted |
 | **Pilot end** | Deletion job run on the announced date | Deletion verified and recorded |
@@ -1206,6 +1249,7 @@ Dates are set with the course schedule (Q20).
 | Q23 | Pilot deletion date and who runs the deletion job | Team |
 | Q24 | Which 1–3 venues join the pilot, and who contacts them | Team |
 | Q25 | Pilot terms and notice wording — reviewed by the supervisor? | Team / supervisor |
+| Q27 | *(v1.3)* Open registration in production: is PSE registration (Q19) now required? | Course supervisor |
 
 Open questions Q1–Q18 from v1.1 (fees, escrow legality, tax treatment, e-signature provider, contract template, Faktur upload, permits, direct payments, listing quality, launch cities, ticketing fee, PBJT, NIK on tickets, ticket refunds, venue-mandated ticketing, age verification, sensitive event categories, waiting room) remain open for Phase 2 and are not MVP blockers.
 

@@ -1,4 +1,5 @@
 import { db, type Tx } from "@/lib/db";
+import { regionCities } from "@/lib/regions";
 import { eventDiscoveryOn } from "@/lib/config";
 import { now } from "@/lib/clock";
 import { t } from "@/lib/i18n";
@@ -262,7 +263,7 @@ export async function listedEvents(f: { q?: string; region?: string; when?: "now
     where ep.listed and ep.status in ('live', 'registration_closed')
       and exists (select 1 from event_sessions es where es.page_id = ep.id and es.ends_at >= ${at})
       and (${q} = '' or ep.title ilike ${`%${q}%`} or ep.summary ilike ${`%${q}%`} or ep.description ilike ${`%${q}%`} or pr.name ilike ${`%${q}%`})
-      and (${region} = '' or pr.city ilike ${`%${region}%`})
+      and (${region} = '' or pr.city ilike ${`%${region}%`} or pr.city = any(${[...regionCities(region)]}))
     order by ongoing desc, next_start asc
     limit 60`;
   return rows.filter((r) => (f.when === "now" ? r.ongoing : f.when === "soon" ? !r.ongoing : true));

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { t } from "@/lib/i18n";
 import { config } from "@/lib/config";
 import { requireOrganizerPage, coverUrl, rp } from "@/web/view";
-import { searchSpaces, cities } from "@/server/search";
+import { searchSpaces } from "@/server/search";
 import { SPACE_TYPES, ACTIVITIES } from "@/server/listings";
 import { EVENT_TYPES } from "@/server/enquiries";
 import { dateRange } from "@/lib/pricing";
@@ -13,7 +13,7 @@ import { parseRupiah } from "@/lib/money";
 import { ResultsMap } from "@/components/MapPicker";
 import { NearMe } from "@/components/NearMe";
 import { StateBlock } from "@/components/kit";
-import { REGIONS, regionOf } from "@/lib/regions";
+import { REGIONS, SEARCH_CITIES, regionOf } from "@/lib/regions";
 import { listCatalog } from "@/server/catalog";
 import { CatalogCard, type CatalogItem } from "@/components/CatalogCard";
 import { BadgeCheck, ChevronDown, List, Map as MapIcon, Search as SearchIcon, SearchX, SlidersHorizontal, Users } from "lucide-react";
@@ -62,7 +62,6 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     sort: (one(sp.sort) || undefined) as "relevance",
     page,
   });
-  const cityList = await cities();
   // Open-space catalog venues in the same area (read-only, not bookable) — shown under the results.
   const cityParam = one(sp.city);
   const catalog =
@@ -196,7 +195,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                       ))}
                     </optgroup>
                     <optgroup label={t("search.citiesGroup")}>
-                      {cityList.map((c) => String(c.city)).filter((c) => !REGIONS.includes(c as (typeof REGIONS)[number])).map((c) => (
+                      {SEARCH_CITIES.map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>

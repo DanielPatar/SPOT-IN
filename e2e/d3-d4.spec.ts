@@ -204,13 +204,13 @@ test("D4 — backup quote, agreement both sides, sandbox deposit, confirmed; a l
   await login(page, "rina@spot-in.test");
   await page.goto(`/pemesanan/${booking}`);
   await page.getByRole("link", { name: "Bayar sekarang" }).click();
-  await expect(page.getByText("Mode uji: tidak ada uang yang berpindah")).toBeVisible();
+  await expect(page.getByText("Mode uji: tidak ada uang nyata yang ditarik.")).toBeVisible();
   await expectAccessible(page);
   await page.getByRole("button", { name: "Lanjutkan pembayaran" }).click();
-  await expect(page.getByText("Nomor virtual account")).toBeVisible();
-  await page.getByRole("button", { name: "Tandai berhasil dibayar" }).click();
+  await expect(page.getByText("Nomor virtual account", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Saya sudah membayar" }).click();
   await expect(page.getByText("Pembayaran diterima")).toBeVisible();
-  const receipt = page.getByRole("link", { name: /Unduh kuitansi PILOT-/ });
+  const receipt = page.getByRole("link", { name: /Unduh kuitansi INV-/ });
   await expect(receipt).toBeVisible();
   await expectPilotPdf(page, (await receipt.getAttribute("href"))!);
   await page.getByRole("link", { name: "Kembali ke pemesanan" }).last().click();

@@ -5,7 +5,7 @@ import { propertyOfVenue, PROPERTY_TYPES, WEEKDAYS } from "@/server/listings";
 import { Form, Submit } from "@/components/Form";
 import { MapPicker } from "@/components/MapPicker";
 import { savePropertyAction } from "@/web/actions/venue";
-import { TIMEZONES } from "@/lib/time";
+import { JakartaCitySelect } from "@/components/JakartaCitySelect";
 
 export default async function PropertyPage() {
   const { session } = await requireVenuePage("/venue/properti");
@@ -39,30 +39,8 @@ export default async function PropertyPage() {
               {t("property.address")}
               <textarea name="addressText" required defaultValue={String(p?.address_text ?? "")} />
             </label>
-            <label>
-              {t("fields.city")}
-              <input name="city" required defaultValue={String(p?.city ?? "")} list="cities" />
-            </label>
-            <datalist id="cities">
-              {["Jakarta Selatan", "Jakarta Pusat", "Jakarta Barat", "Jakarta Timur", "Jakarta Utara", "Tangerang", "Tangerang Selatan", "Bekasi", "Depok", "Bogor", "Bandung", "Surabaya", "Denpasar", "Medan", "Yogyakarta", "Semarang", "Makassar"].map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
-            <label>
-              {t("property.area")}
-              <input name="area" defaultValue={String(p?.area ?? "")} />
-            </label>
-            <label>
-              {t("property.timezone")}
-              <select name="timezone" defaultValue={String(p?.timezone ?? "")}>
-                <option value="">{t("property.timezoneAuto")}</option>
-                {Object.entries(TIMEZONES).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <JakartaCitySelect city={String(p?.city ?? "")} area={String(p?.area ?? "")} withArea required />
+            <p className="small muted m-0">{t("property.timezoneFixed")}</p>
           </fieldset>
           <fieldset>
             <legend>{t("property.mapPin")}</legend>

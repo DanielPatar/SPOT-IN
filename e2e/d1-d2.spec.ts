@@ -57,7 +57,7 @@ test("D1 — venue onboarding: invite, sign-up and consent, property with pin, t
   await page.getByLabel(/Daftarkan ruang/).check();
   await page.getByLabel(/Cari ruang \(saya/).uncheck();
   await page.getByLabel("Nama tempat yang dilihat penyelenggara").fill("Mal Budi Sentosa");
-  await page.getByLabel("Kota", { exact: true }).fill("Jakarta Selatan");
+  await page.getByLabel("Kota", { exact: true }).selectOption("Jakarta Selatan");
   await page.getByRole("button", { name: "Lanjutkan" }).click();
   await page.waitForURL(/\/venue$/);
 
@@ -65,8 +65,8 @@ test("D1 — venue onboarding: invite, sign-up and consent, property with pin, t
   await page.goto("/venue/properti");
   await page.getByLabel("Nama properti").fill("Mal Budi Sentosa");
   await page.getByLabel("Alamat").fill("Jl. Panglima Polim 10");
-  await page.getByLabel("Kota", { exact: true }).fill("Jakarta Selatan");
-  await page.getByLabel("Area / kecamatan").fill("Kebayoran Baru");
+  await page.getByLabel("Kota", { exact: true }).selectOption("Jakarta Selatan");
+  await page.getByLabel("Kecamatan").selectOption("Kebayoran Baru");
   await page.getByLabel("Lintang").fill("-6.2470");
   await page.getByLabel("Bujur").fill("106.7990");
   await page.getByLabel("Nama dokumen").first().fill("Layout final");

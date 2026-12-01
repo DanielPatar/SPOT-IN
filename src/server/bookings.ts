@@ -3,7 +3,7 @@ import { now } from "@/lib/clock";
 import { t } from "@/lib/i18n";
 import { AppError, PermissionError } from "@/lib/permissions";
 import { schedule, cancelJobs } from "@/lib/jobs";
-import { formatDateTime } from "@/lib/time";
+import { formatDateTime, localDate } from "@/lib/time";
 import { formatRupiah, mulDivHalfUp } from "@/lib/money";
 import { paymentPlan, type PaymentSchedule, type QuoteTotals } from "@/lib/quote-math";
 import { audit } from "@/lib/audit";
@@ -13,7 +13,7 @@ import { isOverlapError, type DayRange } from "./calendar";
 import { acceptBlocker, enquiryRanges, expireBackupsForBooking, onHoldsReleased, quoteForOrganizer } from "./quotes";
 import { post, reconcile } from "./ledger";
 import { agreementPdf, receiptPdf, storeGenerated } from "./documents";
-import { payments, simulatedCallback, verifyCallback, type CallbackPayload, type Method } from "@/adapters/payments";
+import { payments, simulatedCallback, validChannel, verifyCallback, type CallbackPayload, type Method } from "@/adapters/payments";
 import type { Actor } from "./accounts";
 
 /**
@@ -176,7 +176,7 @@ export async function acceptAgreement(actor: Actor, bookingId: string, input: { 
 // ---------------------------------------------------------------------------
 // Sandbox payments (M14)
 // ---------------------------------------------------------------------------
-export async function startPayment(actor: Actor, requestId: string, method: Method): Promise<string> {
+export async function startPayment(actor: Actor, requestId: string, method: Method, channelInput?: string | null): Promise<string> {
   await requireVerified(actor.userId);
   if (!isUuid(requestId)) throw new PermissionError();
   const [r] = await db()`select * from payment_requests where id = ${requestId}`;
@@ -187,13 +187,15 @@ export async function startPayment(actor: Actor, requestId: string, method: Meth
   if (r.status !== "open") throw new AppError("payments.notOpen");
   if (["lapsed", "cancelled_by_organizer", "cancelled_by_venue"].includes(String(booking.status))) throw new AppError("bookings.closed");
   if (!["test_va", "test_qris", "test_ewallet", "test_card"].includes(method)) throw new AppError("errors.invalidValue");
+  const channel = validChannel(method, channelInput);
   const at = await now();
-  const [pending] = await db()`select id from payments where request_id = ${requestId} and status = 'pending' and expires_at > ${at} and method = ${method}`;
+  const [pending] = await db()`select id from payments where request_id = ${requestId} and status = 'pending' and expires_at > ${at} and method = ${method}
+    and coalesce(instructions->>'channel', '') = ${channel ?? ""}`;
   if (pending) return String(pending.id);
   // Only one open charge per request: switching method expires the previous instructions.
   await db()`update payments set status = 'expired' where request_id = ${requestId} and status = 'pending'`;
   const expiresAt = new Date(Math.min(at.getTime() + 24 * 3600_000, new Date(r.due_at as Date).getTime()));
-  const charge = await payments().createCharge({ reference: `${String(booking.reference)}-${String(r.kind)}`, amount: num(r.amount), method, expiresAt, description: String(r.kind) });
+  const charge = await payments().createCharge({ reference: `${String(booking.reference)}-${String(r.kind)}`, amount: num(r.amount), method, channel, expiresAt, description: String(r.kind) });
   const [p] = await db()`
     insert into payments (request_id, booking_id, provider, provider_ref, method, amount, status, instructions, expires_at, created_by, created_at)
     values (${requestId}, ${r.booking_id as string}, ${charge.provider}, ${charge.providerRef}, ${method}, ${num(r.amount)}, 'pending',
@@ -281,7 +283,12 @@ async function paymentSucceeded(paymentId: string): Promise<void> {
   await maybeConfirm(String(booking.id));
 }
 
-/** FR-M15-01, -02: sequential PILOT- receipt per issuer; venue lines with PPN plus a separate Spot-In fee line. */
+/** Receipt and credit-note numbers: INV-/CN-, issuer code, year-month (WIB) and a per-issuer sequence (PRD v1.3 FR-M15-01). */
+export function receiptNumber(prefix: "INV" | "CN", issuerId: string, seq: number, at: Date): string {
+  return `${prefix}-${issuerId.slice(0, 4).toUpperCase()}-${localDate(at, "Asia/Jakarta").slice(0, 7).replace("-", "")}-${String(seq).padStart(5, "0")}`;
+}
+
+/** FR-M15-01, -02: sequential INV- receipt per issuer; venue lines with PPN plus a separate Spot-In fee line. */
 async function issueReceipt(sql: Tx, booking: Record<string, unknown>, request: Record<string, unknown>, payment: Record<string, unknown>): Promise<string> {
   const [q] = await sql`select totals from quotes where id = ${booking.quote_id as string}`;
   const totals = q!.totals as QuoteTotals;
@@ -296,7 +303,7 @@ async function issueReceipt(sql: Tx, booking: Record<string, unknown>, request: 
   const [c] = await sql`
     insert into receipt_counters (issuer_key, last_number) values (${`receipt:${issuer}`}, 1)
     on conflict (issuer_key) do update set last_number = receipt_counters.last_number + 1 returning last_number`;
-  const number = `PILOT-${issuer.slice(0, 4).toUpperCase()}-${String(c!.last_number).padStart(5, "0")}`;
+  const number = receiptNumber("INV", issuer, Number(c!.last_number), await now());
   const [r] = await sql`
     insert into receipts (number, kind, issuer_org_id, booking_id, payment_id, lines, amount, created_at)
     values (${number}, 'receipt', ${issuer}, ${booking.id as string}, ${payment.id as string}, ${sql.json(lines)}, ${num(payment.amount)}, ${await now()})
@@ -403,7 +410,7 @@ export async function creditNoteFor(sql: Tx, bookingId: string, paymentId: strin
     on conflict (issuer_key) do update set last_number = receipt_counters.last_number + 1 returning last_number`;
   await sql`
     insert into receipts (number, kind, issuer_org_id, booking_id, payment_id, refers_to, lines, amount, created_at)
-    values (${`PILOT-${String(orig.issuer_org_id).slice(0, 4).toUpperCase()}-${String(c!.last_number).padStart(5, "0")}`}, 'credit_note', ${orig.issuer_org_id as string},
+    values (${receiptNumber("CN", String(orig.issuer_org_id), Number(c!.last_number), await now())}, 'credit_note', ${orig.issuer_org_id as string},
       ${bookingId}, ${paymentId}, ${orig.id as string}, ${sql.json([{ label: t("receipts.refundLine", { number: String(orig.number) }), amount }])}, ${amount}, ${await now()})`;
 }
 

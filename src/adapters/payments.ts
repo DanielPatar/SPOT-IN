@@ -10,7 +10,19 @@ import { hmac, safeEqual } from "@/lib/tokens";
  * states (pending, paid, expired, failed) and signed callbacks as a provider would.
  */
 export type Method = "test_va" | "test_qris" | "test_ewallet" | "test_card";
-export type ChargeRequest = { reference: string; amount: number; method: Method; expiresAt: Date; description: string };
+/** Bank or wallet chosen within a method (VA banks, e-wallets). Cards and QRIS have no channel. */
+export const CHANNELS: Record<Method, readonly string[]> = {
+  test_va: ["bca", "bni", "bri", "mandiri", "permata"],
+  test_qris: [],
+  test_ewallet: ["gopay", "ovo", "dana", "shopeepay"],
+  test_card: [],
+};
+export function validChannel(method: Method, channel: string | null | undefined): string | null {
+  const list = CHANNELS[method];
+  if (!list.length) return null;
+  return channel && list.includes(channel) ? channel : list[0]!;
+}
+export type ChargeRequest = { reference: string; amount: number; method: Method; channel?: string | null; expiresAt: Date; description: string };
 export type Charge = { provider: string; providerRef: string; status: "pending"; instructions: Record<string, string> };
 export type CallbackPayload = { eventId: string; providerRef: string; status: "paid" | "expired" | "failed"; amount: number; failureReason?: string; at: string };
 
@@ -23,14 +35,18 @@ class Simulator implements PaymentProvider {
   readonly name = "simulator";
   async createCharge(req: ChargeRequest): Promise<Charge> {
     const providerRef = `SIM-${randomUUID()}`;
+    const channel = validChannel(req.method, req.channel);
+    const digits = (n: number) => String(Math.floor(Math.random() * 10 ** n)).padStart(n, "0");
+    // Bank-style VA prefixes so the page looks like a real checkout; the numbers are not routable.
+    const vaPrefix: Record<string, string> = { bca: "39010", bni: "8808", bri: "26215", mandiri: "88908", permata: "8215" };
     const instructions: Record<string, string> =
       req.method === "test_va"
-        ? { bank: "Bank Uji", vaNumber: `8808${String(Math.floor(Math.random() * 1e10)).padStart(10, "0")}` }
+        ? { channel: channel!, vaNumber: `${vaPrefix[channel!]}${digits(16 - vaPrefix[channel!]!.length)}` }
         : req.method === "test_qris"
-          ? { qrString: `TEST-QRIS-${providerRef.slice(4, 16)}` }
+          ? { qrString: `00020101021226590013ID.CO.SPOTIN.WWW0118SIM${providerRef.slice(4, 16).toUpperCase()}5204799953033605802ID5907SPOT-IN6007JAKARTA6304` }
           : req.method === "test_ewallet"
-            ? { wallet: "Dompet Uji" }
-            : { cardHint: "4000 0000 0000 0002" };
+            ? { channel: channel! }
+            : { cardBrand: "VISA", cardLast4: "1091" };
     return { provider: this.name, providerRef, status: "pending", instructions };
   }
 }

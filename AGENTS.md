@@ -1,7 +1,7 @@
 # AGENTS.md — Spot-In
 
 ## Source of truth
-- Build only what is in `docs/PRD.md` (v1.2) and `docs/features.json`. Phase 2/3 items are out of scope until the team moves them in.
+- Build only what is in `docs/PRD.md` (v1.3) and `docs/features.json`. Phase 2/3 items are out of scope until the team moves them in.
 - If code and PRD disagree, the PRD wins. Propose a PRD change; don't diverge silently.
 
 ## Definition of done

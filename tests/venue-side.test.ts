@@ -20,13 +20,18 @@ beforeEach(async () => {
 });
 
 describe("M3/M4/M5 listings and verification", () => {
-  it("AC-M4/M5-1: pin required to submit; time zone prefilled from the pin; one level of spaces", async () => {
+  it("AC-M4/M5-1: pin required to submit; Jakarta only, always WIB; one level of spaces", async () => {
     const admin = await makeAdmin();
-    const u = await makeUser(admin, "made@bali.id");
-    await createOrganization(u, { kind: "venue_operator", displayName: "Bali Hall" });
-    await saveProperty(u, { name: "Bali Hall", type: "hall", addressText: "Jl. Raya", city: "Denpasar", lat: -8.65, lon: 115.21 });
+    const u = await makeUser(admin, "made@hall.id");
+    await expect(createOrganization(u, { kind: "venue_operator", displayName: "Hall Made", city: "Bandung" })).rejects.toMatchObject({ key: "listings.cityNotJakarta" });
+    await createOrganization(u, { kind: "venue_operator", displayName: "Hall Made", city: "jakarta pusat" });
+    expect(String((await db()`select city from organizations where display_name = 'Hall Made'`)[0]!.city)).toBe("Jakarta Pusat");
+    await expect(saveProperty(u, { name: "Hall Made", type: "hall", addressText: "Jl. Raya", city: "Denpasar", lat: -8.65, lon: 115.21 })).rejects.toMatchObject({ key: "listings.cityNotJakarta" });
+    await expect(saveProperty(u, { name: "Hall Made", type: "hall", addressText: "Jl. Raya", city: "Jakarta Pusat", area: "Kebon Jeruk", lat: -6.18, lon: 106.82 })).rejects.toMatchObject({ key: "listings.areaNotInCity" });
+    await saveProperty(u, { name: "Hall Made", type: "hall", addressText: "Jl. Raya", city: "jakarta pusat", area: "menteng", lat: -6.19, lon: 106.83 });
     const { property } = await propertyOfVenue(u);
-    expect(property!.timezone).toBe("Asia/Makassar");
+    expect(property!.timezone).toBe("Asia/Jakarta");
+    expect([property!.city, property!.area]).toEqual(["Jakarta Pusat", "Menteng"]);
     const id = await createSpace(u, { name: "Hall", type: "event_hall" });
     await setRateCard(u, id, { unit: "day", weekdayPrice: 5_000_000, showFullRateCard: true });
     await addSpacePhotos(u, id, [{ name: "a.png", bytes: await pngBytes() }]);

@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { JakartaCitySelect } from "@/components/JakartaCitySelect";
 import { db } from "@/lib/db";
 import { requireOrganizerPage } from "@/web/view";
 import { TeamPanel } from "@/components/TeamPanel";
@@ -24,10 +25,7 @@ export default async function OrganizerTeamPage() {
               {t("fields.legalNameOptional")}
               <input name="legalName" defaultValue={String(o!.legal_name ?? "")} />
             </label>
-            <label>
-              {t("fields.city")}
-              <input name="city" defaultValue={String(o!.city ?? "")} />
-            </label>
+            <JakartaCitySelect city={String(o!.city ?? "")} />
             <label>
               {t("settings.contactEmail")}
               <input type="email" name="contactEmail" defaultValue={String(o!.contact_email ?? "")} />

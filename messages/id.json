@@ -323,7 +323,9 @@
     "usePublish": "Ruang ini pernah disetujui. Gunakan tombol Publikasikan.",
     "videoUrlInvalid": "Tautan video harus diawali https://",
     "wrongStatus": "Aksi ini tidak tersedia untuk status ruang saat ini.",
-    "cityNotLink": "Kolom Kota dan Area diisi nama tempat, mis. “Jakarta Pusat” dan “Tanah Abang”. Tautan Google Maps ditempel di kolom Tautan Google Maps."
+    "cityNotLink": "Kolom Kota dan Area diisi nama tempat, mis. “Jakarta Pusat” dan “Tanah Abang”. Tautan Google Maps ditempel di kolom Tautan Google Maps.",
+    "cityNotJakarta": "Spot-In saat ini hanya melayani DKI Jakarta. Pilih kota dari daftar.",
+    "areaNotInCity": "Kecamatan yang dipilih tidak ada di {city}. Pilih dari daftar."
   },
   "messages": {
     "editWindowPassed": "Pesan hanya dapat diubah dalam 10 menit setelah dikirim.",
@@ -663,7 +665,7 @@
     "text": "Spot-In · pilot tertutup Group4",
     "help": "Bantuan",
     "textOpen": "Spot-In · Group4",
-    "tagline": "Ruang acara di mal dan gedung di seluruh Indonesia, dalam satu tempat.",
+    "tagline": "Ruang acara di mal dan gedung di seluruh Jakarta, dalam satu tempat.",
     "colExplore": "Jelajahi",
     "colHost": "Pengelola ruang",
     "colSupport": "Dukungan",
@@ -785,8 +787,8 @@
     "bandLine2": "Wujudkan acaramu.",
     "bandCaption": "Pameran, bazar, seminar & lainnya",
     "bandCaptionPlace": "JABODETABEK, ID",
-    "regionsGroup": "Jabodetabek",
-    "otherCitiesGroup": "Kota lain",
+    "regionsGroup": "DKI Jakarta",
+    "otherCitiesGroup": "Kota",
     "whatAny": "Apa saja",
     "whatAnyHint": "Tampilkan semua ruang",
     "whatEvents": "Jenis acara",
@@ -942,8 +944,6 @@
     "type": "Jenis properti",
     "address": "Alamat",
     "area": "Area / kecamatan",
-    "timezone": "Zona waktu",
-    "timezoneAuto": "Otomatis dari pin peta",
     "mapPin": "Lokasi di peta (wajib)",
     "pinRequiredNote": "Ruang tidak dapat diajukan sebelum pin peta ditentukan.",
     "hours": "Jam operasional",
@@ -961,7 +961,8 @@
     "mandatory": "Wajib",
     "photos": "Foto properti",
     "photoAlt": "Foto properti",
-    "addPhotos": "Tambah foto (JPG, PNG atau WebP)"
+    "addPhotos": "Tambah foto (JPG, PNG atau WebP)",
+    "timezoneFixed": "Semua jam di Spot-In memakai WIB (Jakarta)."
   },
   "propertyTypes": {
     "mall": "Mal",
@@ -1344,7 +1345,7 @@
     "empty": "Coba longgarkan filter, ubah tanggal, atau cari di kota lain.",
     "reset": "Hapus semua filter",
     "capacityShort": "{n} orang",
-    "regionsGroup": "Wilayah",
+    "regionsGroup": "DKI Jakarta",
     "citiesGroup": "Kota",
     "catalogTitle": "Dari katalog open space",
     "catalogLead": "Tempat dari sumber publik di wilayah ini. Belum bisa dipesan lewat Spot-In — lihat denah dan hubungi pengelolanya langsung.",
@@ -1700,32 +1701,26 @@
     "back": "Kembali ke pemesanan",
     "amount": "Jumlah yang dibayar",
     "due": "Bayar sebelum {at}",
-    "testTitle": "Mode uji: tidak ada uang yang berpindah",
-    "testBody": "Selama pilot, semua pembayaran adalah simulasi. Jangan memasukkan data kartu atau rekening asli.",
     "chooseMethod": "Pilih cara membayar",
     "otherMethod": "Ingin memakai cara lain?",
     "start": "Lanjutkan pembayaran",
     "methods": {
-      "test_va": "Virtual account uji",
-      "test_qris": "QRIS uji",
-      "test_ewallet": "Dompet digital uji",
-      "test_card": "Kartu uji"
+      "test_va": "Virtual account",
+      "test_qris": "QRIS",
+      "test_ewallet": "Dompet digital",
+      "test_card": "Kartu kredit/debit"
     },
     "processing": "Menunggu pembayaran",
-    "bank": "Bank",
     "vaNumber": "Nomor virtual account",
-    "qris": "Kode QRIS uji: {code}",
-    "wallet": "Buka {wallet} dan setujui pembayaran.",
-    "card": "Gunakan kartu uji {card}.",
+    "qris": "Kode QRIS: {code}",
     "pendingHint": "Instruksi ini berlaku sampai {at}. Halaman ini diperbarui setelah pembayaran diterima.",
-    "simulateTitle": "Simulasikan hasil pembayaran",
+    "simulateTitle": "Opsi mode uji",
     "simulate": {
-      "paid": "Tandai berhasil dibayar",
       "failed": "Tandai gagal",
       "expired": "Tandai kedaluwarsa"
     },
     "paidTitle": "Pembayaran diterima",
-    "paidBody": "Terima kasih. Kuitansi pilot sudah dibuat.",
+    "paidBody": "Terima kasih! Kuitansi sudah dibuat.",
     "receipt": "Unduh kuitansi {number}",
     "toWorkspace": "Kembali ke pemesanan",
     "closedTitle": "Tagihan ini tidak bisa dibayar lagi",
@@ -1733,7 +1728,69 @@
     "failedTitle": "Pembayaran gagal",
     "failedBody": "Tidak ada uang yang terpotong. Coba lagi dengan cara yang sama atau pilih cara lain.",
     "expiredTitle": "Instruksi pembayaran kedaluwarsa",
-    "expiredBody": "Buat instruksi baru di bawah untuk melanjutkan."
+    "expiredBody": "Buat instruksi baru di bawah untuk melanjutkan.",
+    "methodHints": {
+      "test_va": "Transfer lewat ATM, m-banking atau internet banking",
+      "test_qris": "Scan dengan aplikasi bank atau dompet digital apa pun",
+      "test_ewallet": "GoPay, OVO, DANA, ShopeePay",
+      "test_card": "Visa, Mastercard, JCB"
+    },
+    "chooseBank": "Pilih bank",
+    "chooseWallet": "Pilih dompet digital",
+    "channels": {
+      "bca": "BCA",
+      "bni": "BNI",
+      "bri": "BRI",
+      "mandiri": "Mandiri",
+      "permata": "Permata",
+      "gopay": "GoPay",
+      "ovo": "OVO",
+      "dana": "DANA",
+      "shopeepay": "ShopeePay"
+    },
+    "copy": "Salin",
+    "copied": "Tersalin",
+    "vaExact": "Transfer tepat {amount} agar pembayaran langsung terverifikasi.",
+    "vaSteps": {
+      "atm": {
+        "title": "Bayar lewat ATM {bank}",
+        "s1": "Masukkan kartu dan PIN di ATM {bank}.",
+        "s2": "Pilih Transaksi Lainnya → Transfer → Virtual Account.",
+        "s3": "Masukkan nomor virtual account di atas.",
+        "s4": "Periksa nama Spot-In dan jumlahnya, lalu konfirmasi."
+      },
+      "mobile": {
+        "title": "Bayar lewat m-banking {bank}",
+        "s1": "Buka aplikasi m-banking {bank} dan masuk.",
+        "s2": "Pilih menu Transfer → Virtual Account.",
+        "s3": "Tempel nomor virtual account di atas.",
+        "s4": "Periksa nama Spot-In dan jumlahnya, lalu masukkan PIN."
+      },
+      "internet": {
+        "title": "Bayar lewat internet banking {bank}",
+        "s1": "Masuk ke internet banking {bank}.",
+        "s2": "Pilih Transfer → Virtual Account.",
+        "s3": "Masukkan nomor virtual account di atas.",
+        "s4": "Konfirmasi dengan token atau kode OTP Anda."
+      }
+    },
+    "qrAlt": "Kode QR pembayaran",
+    "qrisScan": "Scan kode QRIS ini",
+    "qrisApps": "Bisa dibayar dengan m-banking atau dompet digital apa pun yang mendukung QRIS.",
+    "walletScan": "Scan dengan aplikasi {wallet}",
+    "walletOpen": "Atau buka {wallet} di ponsel, lalu setujui notifikasi pembayaran dari Spot-In.",
+    "cardSaved": "Kartu tersimpan",
+    "card3ds": "Pembayaran kartu diamankan dengan verifikasi 3-D Secure dari bank penerbit.",
+    "payNow": "Bayar {amount}",
+    "iHavePaid": "Saya sudah membayar",
+    "bookingRef": "No. pemesanan",
+    "receiptNo": "No. kuitansi",
+    "for": "Untuk",
+    "method": "Metode",
+    "paidAt": "Dibayar pada",
+    "testNote": "Mode uji: tidak ada uang nyata yang ditarik.",
+    "secureNote": "Pembayaran diproses aman oleh mitra pembayaran Spot-In.",
+    "cardMasked": "•••• •••• •••• {last4}"
   },
   "quoteStatus": {
     "draft": "Draf",
@@ -2635,5 +2692,12 @@
       "3": "Terima penawaran resmi; bisa nego harga sampai cocok.",
       "4": "Sepakat, setujui perjanjian, lalu bayar uang muka."
     }
+  },
+  "jakarta": {
+    "chooseCity": "Pilih kota",
+    "area": "Kecamatan",
+    "chooseArea": "Pilih kecamatan",
+    "chooseCityFirst": "Pilih kota dulu",
+    "legacyCity": "Tersimpan: {city}. Pilih ulang kota di DKI Jakarta."
   }
 }

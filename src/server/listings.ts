@@ -3,7 +3,7 @@ import { now } from "@/lib/clock";
 import { AppError, PermissionError } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
 import { getSettings } from "@/lib/settings";
-import { isTimeZone, timezoneFromLongitude } from "@/lib/time";
+import { JAKARTA_TZ, jakartaArea, jakartaCity } from "@/lib/jakarta";
 import { estimate, type AddOn, type EventDay, type RateCard, type Season } from "@/lib/pricing";
 import { geocode } from "@/adapters/geocoder";
 import { requirePermission, isUuid } from "./access";
@@ -55,7 +55,6 @@ export async function saveProperty(
     area?: string;
     lat?: number | null;
     lon?: number | null;
-    timezone?: string | null;
     operatingHours?: Hours;
     parkingNotes?: string;
     loadingNotes?: string;
@@ -69,19 +68,24 @@ export async function saveProperty(
   if (!input.addressText.trim() || !input.city.trim()) throw new AppError("listings.addressRequired");
   // City and area drive the "Di mana?" search; a pasted link there hides the listing from every search.
   if (/https?:\/\/|www\./i.test(`${input.city} ${input.area ?? ""}`)) throw new AppError("listings.cityNotLink");
+  // Jakarta only (PRD v1.3): the city comes from the DKI list and the area from that city's kecamatan.
+  const city = jakartaCity(input.city);
+  if (!city) throw new AppError("listings.cityNotJakarta");
+  const area = input.area?.trim() ? jakartaArea(city, input.area) : null;
+  if (input.area?.trim() && !area) throw new AppError("listings.areaNotInCity", { city });
   let lat = input.lat ?? null;
   let lon = input.lon ?? null;
   if ((lat === null) !== (lon === null)) throw new AppError("listings.pinInvalid");
   if (lat !== null && lon !== null && (lat < -11.5 || lat > 6.5 || lon < 94 || lon > 141.5)) throw new AppError("listings.pinOutsideIndonesia");
   if (lat === null && !propertyId) {
     // Geocode once on save to suggest a pin; the venue confirms or moves it (PRD §10).
-    const g = await geocode(`${input.addressText}, ${input.area ?? ""}, ${input.city}`);
+    const g = await geocode(`${input.addressText}, ${area ?? ""}, ${city}`);
     if (g) {
       lat = g.lat;
       lon = g.lon;
     }
   }
-  const tz = input.timezone && isTimeZone(input.timezone) ? input.timezone : lon !== null ? timezoneFromLongitude(lon) : "Asia/Jakarta";
+  const tz = JAKARTA_TZ; // WIB only (PRD v1.3)
   const hours: Hours = {};
   for (const d of WEEKDAYS) {
     const h = input.operatingHours?.[d];
@@ -97,7 +101,7 @@ export async function saveProperty(
   if (propertyId) {
     await db()`
       update properties set name = ${input.name.trim()}, type = ${input.type}, address_text = ${input.addressText.trim()},
-        city = ${input.city.trim()}, area = ${input.area?.trim() || null},
+        city = ${city}, area = ${area},
         geo = ${lat !== null ? geo : db()`geo`}, timezone = ${tz}, operating_hours = ${db().json(hours as never)},
         parking_notes = ${input.parkingNotes?.trim() || null}, loading_notes = ${input.loadingNotes?.trim() || null},
         house_rules = ${input.houseRules?.trim() || null}, required_docs = ${db().json(docs as never)}, updated_at = ${at}
@@ -107,7 +111,7 @@ export async function saveProperty(
   const [p] = await db()`
     insert into properties (operator_id, name, type, address_text, city, area, geo, timezone, operating_hours, parking_notes,
       loading_notes, house_rules, required_docs, created_at, updated_at)
-    values (${m.orgId}, ${input.name.trim()}, ${input.type}, ${input.addressText.trim()}, ${input.city.trim()}, ${input.area?.trim() || null},
+    values (${m.orgId}, ${input.name.trim()}, ${input.type}, ${input.addressText.trim()}, ${city}, ${area},
       ${geo}, ${tz}, ${db().json(hours as never)}, ${input.parkingNotes?.trim() || null}, ${input.loadingNotes?.trim() || null},
       ${input.houseRules?.trim() || null}, ${db().json(docs as never)}, ${at}, ${at})
     returning id`;

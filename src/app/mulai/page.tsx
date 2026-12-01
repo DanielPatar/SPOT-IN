@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { JakartaCitySelect } from "@/components/JakartaCitySelect";
 import { t } from "@/lib/i18n";
 import { Form, Submit } from "@/components/Form";
 import { startAction } from "@/web/actions/auth";
@@ -56,10 +57,7 @@ export default async function StartPage() {
               {t("fields.legalNameOptional")}
               <input name="venueLegalName" />
             </label>
-            <label>
-              {t("fields.city")}
-              <input name="venueCity" />
-            </label>
+            <JakartaCitySelect cityName="venueCity" />
             <label>
               {t("fields.contactPhoneOptional")}
               <input name="venuePhone" inputMode="tel" />

@@ -39,7 +39,6 @@ export async function savePropertyAction(_: ActionState, form: FormData): Promis
       area: str(form, "area"),
       lat: lat !== null && Number.isFinite(lat) ? lat : null,
       lon: lon !== null && Number.isFinite(lon) ? lon : null,
-      timezone: str(form, "timezone") || null,
       operatingHours: hours,
       parkingNotes: str(form, "parkingNotes"),
       loadingNotes: str(form, "loadingNotes"),

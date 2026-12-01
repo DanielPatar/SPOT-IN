@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { now } from "@/lib/clock";
 import { AppError, PermissionError, validRole, type OrgKind } from "@/lib/permissions";
 import { orgAudit } from "@/lib/audit";
+import { jakartaCity } from "@/lib/jakarta";
 import { randomToken, sha256 } from "@/lib/tokens";
 import { requireOrgPermission, membershipOf, isUuid } from "./access";
 import { adminIds, emailAddress, notify } from "./notify";
@@ -16,11 +17,12 @@ export async function createOrganization(
 ): Promise<string> {
   if (!input.displayName.trim()) throw new AppError("errors.nameRequired");
   if (await membershipOf(actor.userId, input.kind)) throw new AppError("orgs.alreadyMember");
+  const city = orgCity(input.city);
   const at = await now();
   return db().begin(async (sql) => {
     const [o] = await sql`
       insert into organizations (kind, display_name, legal_name, city, contact_email, contact_phone, is_individual, created_at)
-      values (${input.kind}, ${input.displayName.trim()}, ${input.legalName?.trim() || null}, ${input.city?.trim() || null},
+      values (${input.kind}, ${input.displayName.trim()}, ${input.legalName?.trim() || null}, ${city},
               ${input.contactEmail?.trim() || null}, ${input.contactPhone?.trim() || null}, ${!!input.isIndividual}, ${at})
       returning id`;
     const orgId = String(o!.id);
@@ -38,12 +40,21 @@ export async function updateOrganization(
 ): Promise<void> {
   await requireOrgPermission(actor.userId, orgId, "org.manage");
   if (!input.displayName.trim()) throw new AppError("errors.nameRequired");
+  const city = orgCity(input.city);
   await db()`
     update organizations set display_name = ${input.displayName.trim()}, legal_name = ${input.legalName?.trim() || null},
-      city = ${input.city?.trim() || null}, contact_email = ${input.contactEmail?.trim() || null},
+      city = ${city}, contact_email = ${input.contactEmail?.trim() || null},
       contact_phone = ${input.contactPhone?.trim() || null},
       logo_file_id = coalesce(${input.logoFileId ?? null}, logo_file_id)
     where id = ${orgId}`;
+}
+
+/** Organization city is optional, but when given it must be one of the DKI cities (PRD v1.3). */
+function orgCity(input: string | undefined): string | null {
+  if (!input?.trim()) return null;
+  const c = jakartaCity(input);
+  if (!c) throw new AppError("listings.cityNotJakarta");
+  return c;
 }
 
 /** FR-M2-03: invites expire after 7 days; resend and revoke. */

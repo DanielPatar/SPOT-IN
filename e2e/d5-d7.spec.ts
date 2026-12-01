@@ -100,9 +100,9 @@ test("D5 — documents approved, balance paid, event page live, two registration
   await page.goto(`/pemesanan/${bookingId}`);
   await page.getByRole("link", { name: "Bayar sekarang" }).click();
   await expect(page.getByRole("heading", { name: "Bayar Pelunasan" })).toBeVisible();
-  await page.getByLabel("QRIS uji").check();
+  await page.getByLabel(/^QRIS/).check();
   await page.getByRole("button", { name: "Lanjutkan pembayaran" }).click();
-  await page.getByRole("button", { name: "Tandai berhasil dibayar" }).click();
+  await page.getByRole("button", { name: "Saya sudah membayar" }).click();
   await expect(page.getByText("Pembayaran diterima")).toBeVisible();
   await expect.poll(async () => (await sql`select status from bookings where id = ${bookingId}`)[0]!.status).toBe("fully_paid");
 
@@ -256,7 +256,7 @@ test("D7 — cancellation: organizer 35 days out (Moderate) with the figure show
     await page.goto(`/pemesanan/${id}`);
     await page.getByRole("link", { name: "Bayar sekarang" }).click();
     await page.getByRole("button", { name: "Lanjutkan pembayaran" }).click();
-    await page.getByRole("button", { name: "Tandai berhasil dibayar" }).click();
+    await page.getByRole("button", { name: "Saya sudah membayar" }).click();
     await expect(page.getByText("Pembayaran diterima")).toBeVisible();
     await logout(page);
     return id;

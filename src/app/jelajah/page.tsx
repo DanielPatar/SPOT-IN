@@ -4,7 +4,7 @@ import { CalendarDays, CalendarSearch, MapPin, Radio, Ticket } from "lucide-reac
 import { t } from "@/lib/i18n";
 import { config, eventDiscoveryOn } from "@/lib/config";
 import { formatWeekdayDate, localDate } from "@/lib/time";
-import { REGIONS } from "@/lib/regions";
+import { REGIONS, SEARCH_CITIES } from "@/lib/regions";
 import { fileUrl } from "@/web/view";
 import { getSession } from "@/web/session";
 import { listedEvents } from "@/server/event-pages";
@@ -81,7 +81,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
           {t("discover.where")}
           <select name="wilayah" defaultValue={region}>
             <option value="">{t("discover.anyWhere")}</option>
-            {REGIONS.map((r) => (
+            {[...REGIONS, ...SEARCH_CITIES].map((r) => (
               <option key={r} value={r}>
                 {r}
               </option>

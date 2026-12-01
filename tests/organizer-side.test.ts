@@ -50,6 +50,14 @@ describe("M7/M8 search and shortlists", () => {
     expect((await searchSpaces({ budgetMax: 20_000_000 })).total).toBe(0);
   });
 
+  it("PRD v1.3: region 'Jakarta' covers every DKI city incl. Kepulauan Seribu; a city narrows it", async () => {
+    const admin = await makeAdmin();
+    const sel = await makeVenue(admin, "sel@v.id", { name: "Mall Sel", spaceName: "Atrium Sel", city: "Jakarta Selatan" });
+    const kep = await makeVenue(admin, "kep@v.id", { name: "Pulau Hall", spaceName: "Dermaga Hall", city: "Kepulauan Seribu", area: "Kepulauan Seribu Utara", lat: -5.6, lon: 106.55 });
+    expect((await searchSpaces({ city: "Jakarta" })).rows.map((r) => r.id).sort()).toEqual([sel.spaceId, kep.spaceId].sort());
+    expect((await searchSpaces({ city: "Kepulauan Seribu" })).rows.map((r) => r.id)).toEqual([kep.spaceId]);
+  });
+
   it("AC-M7/M8-2: typo-tolerant 'aul jaksel' finds halls in Jakarta Selatan; property page lists its spaces", async () => {
     const admin = await makeAdmin();
     const a = await makeVenue(admin, "a@v.id", { name: "Mall A", spaceName: "Grand Ballroom", city: "Jakarta Selatan" });
@@ -243,7 +251,7 @@ describe("M10 messaging", () => {
     const admin = await makeAdmin();
     const u = await makeUser(admin, "hendra@hall.id");
     const op = await createOrganization(u, { kind: "venue_operator", displayName: "Hall Hendra" });
-    await saveProperty(u, { name: "Hall Hendra", type: "hall", addressText: "Jl. 2", city: "Bandung", lat: -6.9, lon: 107.6 });
+    await saveProperty(u, { name: "Hall Hendra", type: "hall", addressText: "Jl. 2", city: "Jakarta Timur", lat: -6.22, lon: 106.9 });
     const sp = await createSpace(u, { name: "Hall", type: "event_hall", capacities: { standing: 100 } });
     await setRateCard(u, sp, { unit: "day", weekdayPrice: 5_000_000, showFullRateCard: true });
     await addSpacePhotos(u, sp, [{ name: "a.png", bytes: await pngBytes() }]);

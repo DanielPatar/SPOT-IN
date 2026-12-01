@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { JakartaCitySelect } from "@/components/JakartaCitySelect";
 import { db } from "@/lib/db";
 import { requireVenuePage, rp } from "@/web/view";
 import { venueAddOnsAndTax } from "@/server/listings";
@@ -32,10 +33,7 @@ export default async function VenueSettingsPage() {
                 {t("fields.legalNameOptional")}
                 <input name="legalName" defaultValue={String(o!.legal_name ?? "")} disabled={!owner} />
               </label>
-              <label>
-                {t("fields.city")}
-                <input name="city" defaultValue={String(o!.city ?? "")} disabled={!owner} />
-              </label>
+              <JakartaCitySelect city={String(o!.city ?? "")} disabled={!owner} />
               <label>
                 {t("settings.contactEmail")}
                 <input type="email" name="contactEmail" defaultValue={String(o!.contact_email ?? "")} disabled={!owner} />

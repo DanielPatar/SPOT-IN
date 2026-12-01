@@ -1,17 +1,17 @@
 {
   "product": "Spot-In",
   "source": "docs/PRD.md",
-  "prd_version": "1.2",
-  "generated": "2026-11-05",
+  "prd_version": "1.3",
+  "generated": "2026-12-02",
   "priority_scale": {
     "must": "MVP (course pilot) requirement from PRD §7.1–7.19; done only when every listed acceptance criterion passes in the demo environment (PRD §13).",
     "should": "Phase 2 backlog item from PRD §7.20; needs acceptance criteria before it enters a build plan.",
     "excluded": "Phase 3 items (Could) and non-goals are not included."
   },
   "counts": {
-    "must": 178,
+    "must": 190,
     "should": 14,
-    "total": 192
+    "total": 204
   },
   "demo_scenarios": {
     "D1": "Venue onboarding",
@@ -224,7 +224,7 @@
       "module": "M1",
       "area": "Accounts and authentication",
       "prd_section": "§7.1",
-      "description": "Sign-up is limited to invited emails (FR-M38-02), except quick attendee accounts created through an event-page link.",
+      "description": "Sign-up is limited to invited emails (FR-M38-02), except quick attendee accounts created through an event-page link. *(v1.3, accepted) When `REGISTRATION_MODE=open` (production), anyone may sign up; see FR-M38-02.*",
       "acceptance_criteria": [
         {
           "id": "AC-M1-1",
@@ -483,7 +483,7 @@
       "module": "M4",
       "area": "Properties and spaces",
       "prd_section": "§7.4",
-      "description": "Property fields: name, type (mall, hall/venue building, convention centre, outdoor site, other), address text, city and area (from a list), map pin (required), time zone (WIB/WITA/WIT, prefilled from the pin and editable), operating hours, parking and transport notes, loading access notes, house rules, photos.",
+      "description": "Property fields: name, type (mall, hall/venue building, convention centre, outdoor site, other), address text, **city** (dropdown: Jakarta Pusat, Jakarta Utara, Jakarta Barat, Jakarta Selatan, Jakarta Timur, Kepulauan Seribu), **area** (dropdown of the kecamatan in the chosen city, optional), **map pin (required)**, operating hours, parking and transport notes, loading access notes, house rules, photos. There is no time-zone field: every property is in WIB. *(v1.3; v1.2 had free-text city and a WIB/WITA/WIT choice.)* The server rejects a city outside DKI or a kecamatan that doesn't belong to the city.",
       "acceptance_criteria": [
         {
           "id": "AC-M4/M5-1",
@@ -1639,7 +1639,7 @@
       "module": "M12",
       "area": "Quotes and approval",
       "prd_section": "§7.10",
-      "description": "Organizer actions: Accept, Request revision (general and per-line comments), Decline (reason).",
+      "description": "Organizer actions: Accept, Request revision (general and per-line comments), Decline (reason). *(v1.3, accepted) Price counter-offer (\"Nego harga\"): the revision request may carry one optional proposed total in whole Rupiah; it is not binding and the venue answers with a new quote version or in the conversation. Both sides see the deal stage: Permintaan → Diskusi → Penawaran → Nego harga → Sepakat.*",
       "acceptance_criteria": [
         {
           "id": "AC-M12-2",
@@ -1895,7 +1895,7 @@
       "module": "M14",
       "area": "Sandbox payments",
       "prd_section": "§7.12",
-      "description": "Payment methods shown are the provider's test-mode methods: test virtual account, test QRIS, test e-wallet and test card.",
+      "description": "*(v1.3)* The payment page looks like a standard Indonesian checkout while running in **test mode**: (a) **virtual account** with a bank choice (BCA, BNI, BRI, Mandiri, Permata), the VA number with a copy button, the exact amount and how-to-pay steps for ATM, m-banking and internet banking; (b) **QRIS** shown as a scannable QR image; (c) **e-wallet** with a wallet choice (GoPay, OVO, DANA, ShopeePay), a QR and an app prompt; (d) **card**, shown as a saved test card (brand and last 4 digits) with a 3-D Secure note. The page shows amount, booking reference and due time (WIB). In test mode the organizer confirms with \"Saya sudah membayar\" (or \"Bayar Rp…\" for card); failed and expired outcomes sit under \"Opsi mode uji\"; a small line says no real money moves. After payment, a confirmation screen shows the receipt number, method, paid-at time and a download link.",
       "acceptance_criteria": [
         {
           "id": "AC-M14-1",
@@ -2074,7 +2074,7 @@
       "module": "M15",
       "area": "Pilot documents, ledger and simulated settlement",
       "prd_section": "§7.13",
-      "description": "Each payment has a pilot receipt showing the venue's rental lines (with PPN if PKP) and a separate Spot-In fee line. Receipts are titled \"Pilot receipt – not a tax invoice\".",
+      "description": "Each payment has a pilot receipt showing the venue's rental lines (with PPN if PKP) and a separate Spot-In fee line. Receipts are titled \"Kuitansi pilot – bukan faktur pajak\" on the PDF.",
       "acceptance_criteria": [
         {
           "id": "AC-M15/M16-1",
@@ -2093,7 +2093,7 @@
       "module": "M15",
       "area": "Pilot documents, ledger and simulated settlement",
       "prd_section": "§7.13",
-      "description": "Receipt numbers are sequential per issuer with a PILOT- prefix; a cancelled receipt gets a credit note, never deletion.",
+      "description": "*(v1.3)* Receipt numbers are `INV-<issuer>-<YYYYMM>-<sequence>` and credit notes `CN-<issuer>-<YYYYMM>-<sequence>`, sequential per issuer (v1.2: `PILOT-` prefix); a cancelled receipt gets a credit note, never deletion. The PILOT watermark on the PDF stays (FR-M38-01).",
       "acceptance_criteria": [
         {
           "id": "AC-M15/M16-1",
@@ -2536,7 +2536,7 @@
       "module": "M28",
       "area": "Event page, registration, passes, check-in and reports",
       "prd_section": "§7.16",
-      "description": "Visibility is unlisted only: reachable by its link, marked noindex, nofollow, excluded from sitemaps, search and any list of events, and with no structured data.",
+      "description": "Visibility is **unlisted only**: reachable by its link, marked `noindex, nofollow`, excluded from sitemaps, search and any list of events, and with no structured data. *(v1.3, accepted) Visitor discovery: a deployment setting `EVENT_DISCOVERY` (`off` default, `on`) lets an organizer opt a live page into the in-app list \"Jelajah acara\" (`/jelajah`, by area, with a map). Pages stay `noindex`, out of sitemaps and without structured data, keep the pilot label (FR-M28-17), and are unlisted unless the organizer ticks the opt-in.*",
       "acceptance_criteria": [
         {
           "id": "AC-M28/M30/M31/M32/M36-2",
@@ -3437,7 +3437,7 @@
       "module": "M38",
       "area": "Pilot mode",
       "prd_section": "§7.19",
-      "description": "Invite-only access: only emails on the Admin's invite list can sign up as venue or organizer users; attendees can register only through an event-page link.",
+      "description": "Invite-only access: only emails on the Admin's invite list can sign up as venue or organizer users; attendees can register only through an event-page link. *(v1.3, accepted) Public launch: a deployment setting `REGISTRATION_MODE` (`invite` default, `open`) lets anyone sign up as a venue or organizer user. Email verification, 18+, consent, server-side permissions and every other pilot safeguard (FR-M38-01, -03 to -10) stay unchanged.*",
       "acceptance_criteria": [
         {
           "id": "AC-M38-2",
@@ -3820,6 +3820,239 @@
       "acceptance_note": "Write Given/When/Then criteria before this enters a build plan (PRD §13 definition of done; detailed v1.1 wording in docs/archive/PRD-v1.1.md).",
       "demo_scenarios": [],
       "status": "backlog",
+      "passes": false
+    },
+    {
+      "id": "FR-M2-15",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M2",
+      "area": "Organizations and roles",
+      "prd_section": "§7.2",
+      "description": "*(v1.3)* An organization's city, when given, is chosen from the same DKI city dropdown as FR-M4-01.",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M2-15",
+          "text": "Given an organization with city 'Bandung', then it is refused with listings.cityNotJakarta; 'jakarta pusat' is stored as 'Jakarta Pusat'."
+        }
+      ],
+      "demo_scenarios": [
+        "D1"
+      ],
+      "verified_by": "tests/venue-side.test.ts",
+      "status": "done",
+      "passes": true
+    },
+    {
+      "id": "FR-M14-14",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M14",
+      "area": "Sandbox payments",
+      "prd_section": "§7.12",
+      "description": "*(v1.3)* No field on the payment page accepts a card number, CVV, bank account or PIN; method and bank/wallet are the only inputs (FR-M38-04).",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M14-14",
+          "text": "Given the payment page, then it has no input for card number, CVV, bank account or PIN; only method and bank/wallet are chosen."
+        }
+      ],
+      "demo_scenarios": [
+        "D4",
+        "D5"
+      ],
+      "verified_by": "e2e/d3-d4.spec.ts, e2e/d5-d7.spec.ts; npm run pii-scan",
+      "status": "done",
+      "passes": true
+    },
+    {
+      "id": "FR-M40-01",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M40",
+      "area": "Venue catalog",
+      "prd_section": "§7.21",
+      "description": "A public catalog (`/katalog`) of DKI Jakarta open spaces (malls' atriums, parks, convention halls) imported from `data/katalog/openspace-dki.csv` with `npm run catalog:import`.",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M40-1",
+          "text": "Given the catalog import, then /katalog lists the DKI open spaces."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M40-02",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M40",
+      "area": "Venue catalog",
+      "prd_section": "§7.21",
+      "description": "Each entry shows name, city and area, a photo, a **floor plan (denah)** from open sources, capacity notes and a **budget tier** of 1–4 💰 with the tier's price range explained.",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M40-2",
+          "text": "Given a catalog entry, then it shows the floor plan and a 1–4 💰 budget tier."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M40-03",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M40",
+      "area": "Venue catalog",
+      "prd_section": "§7.21",
+      "description": "Catalog entries in the searched area appear below the search results as read-only, non-bookable cards; they can't receive enquiries until the venue joins and lists the space.",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M40-3",
+          "text": "Given an area search, then catalog venues in that area appear below the results and are not bookable."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M40-04",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M40",
+      "area": "Venue catalog",
+      "prd_section": "§7.21",
+      "description": "Sources for photos and floor plans are credited (`public/katalog-foto/README.md`).",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M40-4",
+          "text": "Given the catalog photos, then their sources are credited."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M41-01",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M41",
+      "area": "UI and brand",
+      "prd_section": "§7.22",
+      "description": "Layout follows Peerspace: white canvas, large photography, near-black text, one purple action colour (`#5b2bd8`, hover `#4a1fbf`, soft `#efe9fd`), Plus Jakarta Sans.",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M41-1",
+          "text": "Checked by visual review on the deployed app and by the axe checks in the e2e run."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M41-02",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M41",
+      "area": "UI and brand",
+      "prd_section": "§7.22",
+      "description": "Logo: a purple location-pin symbol left of the \"Spot-In\" wordmark; browser tab icon uses the pin. Mascot **Spotin** (purple pin with face and hands) narrates the demo video.",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M41-2",
+          "text": "Checked by visual review on the deployed app and by the axe checks in the e2e run."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M41-03",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M41",
+      "area": "UI and brand",
+      "prd_section": "§7.22",
+      "description": "Home: transparent navbar over an interactive hero with the search bar **Apa** (event type, incl. \"Apa saja\") / **Di mana** (regions) / **Kapan** (dates) before the results list; two-way scroll animations; role switch between organizer and venue with a slide animation.",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M41-3",
+          "text": "Checked by visual review on the deployed app and by the axe checks in the e2e run."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M41-04",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M41",
+      "area": "UI and brand",
+      "prd_section": "§7.22",
+      "description": "Search results: compact filter bar (price, capacity, type, more filters), list and map side by side.",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M41-4",
+          "text": "Checked by visual review on the deployed app and by the axe checks in the e2e run."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M41-05",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M41",
+      "area": "UI and brand",
+      "prd_section": "§7.22",
+      "description": "Forms use dropdowns wherever the answer comes from a fixed list (city, kecamatan, space type, event type).",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M41-5",
+          "text": "Checked by visual review on the deployed app and by the axe checks in the e2e run."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
+      "passes": false
+    },
+    {
+      "id": "FR-M41-06",
+      "priority": "must",
+      "phase": "MVP",
+      "module": "M41",
+      "area": "UI and brand",
+      "prd_section": "§7.22",
+      "description": "Accessibility targets from §8 apply unchanged (WCAG 2.1 AA contrast, keyboard use, labels).",
+      "acceptance_criteria": [
+        {
+          "id": "AC-M41-6",
+          "text": "Checked by visual review on the deployed app and by the axe checks in the e2e run."
+        }
+      ],
+      "demo_scenarios": [],
+      "verified_by": "manual review on the deployed app; no automated test yet",
+      "status": "in_progress",
       "passes": false
     }
   ]

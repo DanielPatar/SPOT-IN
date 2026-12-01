@@ -102,7 +102,7 @@ describe("REGISTRATION_MODE", () => {
     const orgId = await createOrganization(budi, {
       kind: "venue_operator",
       displayName: "Mall Baru",
-      city: "Bandung",
+      city: "Jakarta Utara",
     });
     await inviteMember(budi, orgId, "staff@mall.id", "staff");
     const inviteToken = tokenFrom(await lastLink("staff@mall.id"));

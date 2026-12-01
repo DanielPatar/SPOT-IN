@@ -1,392 +1,1928 @@
-# Spot-In — Technical Design
+# Spot-In — Design Document
 
 | | |
 |---|---|
-| **Product** | Spot-In course pilot (MVP) |
-| **Implements** | [`docs/PRD.md`](PRD.md) v1.2 — the PRD is the source of truth; if this document and the PRD disagree, the PRD wins |
-| **Status** | Living document. Build 1 done (on `main`); Build 2 in progress (branch `build-2`, not yet merged); Build 3 planned |
-| **Date** | 6 November 2026 |
-| **Related** | [`AGENTS.md`](../AGENTS.md) (contributor rules), [`docs/features.json`](features.json) (requirement status), [`docs/build-1-plan.md`](build-1-plan.md), [`docs/PRD-review.md`](PRD-review.md), [`docs/mockups/`](mockups/README.md), [`docs/pilot-deletion.md`](pilot-deletion.md) |
+| **Product** | Spot-In — web marketplace connecting event organizers with malls, venues and open spaces in **DKI Jakarta**, with event pages, free registration and public event discovery |
+| **Implements** | [`docs/PRD.md`](PRD.md) **v1.3** (2 Dec 2026). The PRD is the source of truth; if this document and the PRD disagree, the PRD wins |
+| **Code described** | `main` after `aec0ea0` plus branch `fitur/jakarta-wib-pembayaran` (Jakarta city/kecamatan dropdowns, WIB only, checkout-style payment page, `INV-` receipts) |
+| **Live** | <https://spot-in-kapsel.vercel.app> — Vercel (`hnd1`, Tokyo) + Supabase PostgreSQL (`ap-northeast-1`, Tokyo) |
+| **Status** | Living document. Builds 1–3 merged; D1–D7 pass in Playwright; post-course additions (catalog, redesign, open registration, Jelajah acara, Nego harga, Jakarta-only) built |
+| **Date** | 2 December 2026 |
+| **Replaces** | The two 6 November documents: the technical design (old `docs/DESIGN.md`) and the architecture review (`docs/DESIGN-v2.md`, now in [`docs/archive/DESIGN-v2.md`](archive/DESIGN-v2.md)). Their content is merged here and brought up to date |
+| **Related** | [`AGENTS.md`](../AGENTS.md), [`docs/features.json`](features.json), [`docs/ops/database.md`](ops/database.md), [`docs/ops/public-launch.md`](ops/public-launch.md), [`docs/pilot-deletion.md`](pilot-deletion.md), [`docs/demo-video-plan.md`](demo-video-plan.md) (in the project space) |
 
-This document describes **how** the PRD is built: the architecture, the data model, the state machines, the money rules in code, and the safety rules of pilot mode. It describes the code as it is. Parts that exist only on the `build-2` branch are marked **(Build 2, in progress)**. Parts that are not built yet are marked **(Build 3, planned)** and describe intent only.
+This document describes **how** the PRD is built: product scope as built, the business workflow, the
+architecture and deployment, the data model, state machines, money and payments, time, permissions,
+security, the UI and brand system, integrations, financial risks and the testing approach. Line references
+of the form `path:line` in sections copied from the November architecture review point at the code as it
+was on 6 November; file names are still valid, line numbers may have moved. ⚠️ marks carried over from
+that review flag points the product owner has not yet confirmed.
 
 ---
 
 ## Contents
 
-1. [Goals and non-goals](#1-goals-and-non-goals)
-2. [Architecture overview](#2-architecture-overview)
-3. [Key flows (sequence diagrams)](#3-key-flows-sequence-diagrams)
-4. [Data model](#4-data-model)
-5. [State machines](#5-state-machines)
-6. [Money handling](#6-money-handling)
-7. [Time: app clock, business days and the job queue](#7-time-app-clock-business-days-and-the-job-queue)
-8. [Permissions model](#8-permissions-model)
-9. [Localization (i18n catalog)](#9-localization-i18n-catalog)
-10. [Generated documents (PDF)](#10-generated-documents-pdf)
-11. [Security and privacy](#11-security-and-privacy)
-12. [Accessibility and UI](#12-accessibility-and-ui)
-13. [Testing strategy](#13-testing-strategy)
-14. [Build plan status](#14-build-plan-status)
-15. [Risks, known gaps and open questions](#15-risks-known-gaps-and-open-questions)
-16. [Appendix: code map](#appendix-code-map)
+1. [Product overview and objectives](#1-product-overview-and-objectives)
+2. [What changed since the November design](#2-what-changed-since-the-november-design)
+3. [Business workflow](#3-business-workflow)
+4. [Architecture and deployment](#4-architecture-and-deployment)
+5. [Data model](#5-data-model)
+6. [State machines](#6-state-machines)
+7. [Money handling](#7-money-handling)
+8. [Payments: checkout page and simulator](#8-payments-checkout-page-and-simulator)
+9. [Location and time: DKI Jakarta, WIB](#9-location-and-time-dki-jakarta-wib)
+10. [Catalog, event discovery and price negotiation](#10-catalog-event-discovery-and-price-negotiation)
+11. [Permissions model](#11-permissions-model)
+12. [Localization](#12-localization)
+13. [Generated documents (PDF)](#13-generated-documents-pdf)
+14. [Security and privacy](#14-security-and-privacy)
+15. [UI and brand system](#15-ui-and-brand-system)
+16. [External connections and integrations](#16-external-connections-and-integrations)
+17. [Financial risks and mitigation](#17-financial-risks-and-mitigation)
+18. [Testing strategy](#18-testing-strategy)
+19. [Build status](#19-build-status)
+20. [Review checklist](#20-review-checklist)
+21. [Risks, known gaps and open questions](#21-risks-known-gaps-and-open-questions)
+22. [Appendix: code map](#appendix-code-map)
 
 ---
 
-## 1. Goals and non-goals
+## 1. Product overview and objectives
 
-### 1.1 Goals
+- **What it is:** a responsive web marketplace in Bahasa Indonesia. **Venue operators** (malls, halls,
+  outdoor sites in DKI Jakarta) list spaces with specs, a map pin, rate cards and an availability calendar.
+  **Event organizers** search, shortlist and send one enquiry to several venues, negotiate versioned quotes
+  (including a proposed price, "Nego harga"), accept one, click-accept a pilot agreement and pay a deposit and
+  balance on a checkout-style page that runs in **test mode**. A confirmed booking can get an **event page**
+  where **attendees** register for free and get a QR pass; the organizer checks them in. **Visitors** browse
+  live events by area on a map ("Jelajah acara") when the organizer opts the page in. After the event a
+  72-hour post-event window runs and a **simulated release** settles the money in a double-entry ledger. A
+  **catalog** of DKI open spaces with floor plans and budget tiers helps organizers who are still exploring.
+  A single **Spot-In Admin** role (TOTP 2FA) verifies operators, approves listings, resolves problems and
+  edits settings.
+- **Problem solved:** booking event space runs on WhatsApp, PDFs and phone calls; organizers can't compare
+  availability and prices, venues waste time on low-quality enquiries and manual quoting, and event
+  registration is disconnected from the booking (PRD §1.1).
+- **Context:** a student course project (Group 4 Kapsel), now open to the public in production
+  (`REGISTRATION_MODE=open`). **Pilot mode is still always on**: no real money (the server refuses to start
+  with a live payment key), every booking is a non-binding practice booking, every PDF carries a PILOT
+  watermark, event pages are `noindex`, and no ID, tax, bank or card data is collected (`AGENTS.md`).
+- **Market:** DKI Jakarta only. Cities are the five administrative cities plus Kepulauan Seribu; areas are
+  kecamatan; every time is WIB (PRD v1.3 §1.5).
 
-The design serves the MVP goals in PRD §3.1:
-
-| PRD goal | What the design must make possible |
-|---|---|
-| PG1 | One booking loop end to end: enquiry → quote → revision → acceptance → pilot agreement → sandbox deposit → Confirmed → sandbox balance |
-| PG2 | One enquiry fanned out to several spaces, and a side-by-side comparison of the returned quotes |
-| PG3 | An unlisted event page with free registration and a QR pass for a confirmed booking (Build 3) |
-| PG5 | No sensitive personal data can be stored, and every user has accepted the pilot notice |
-| PG6 | Fees, PPN, deposit, balance, hold, release and refunds reconcile to the Rupiah in a sandbox ledger |
-
-Engineering goals that follow from them:
-
-- **Correct under concurrency.** Two people must never hold or book the same space and time (FR-M6-07, AC-M6-2). The database enforces this, not application code.
-- **Deterministic money.** Integer Rupiah, a single rounding rule, and an append-only ledger that can be checked (PRD §11.2, FR-M16-07).
-- **Demonstrable time.** Every deadline can be moved forward live in the demo with an application clock (FR-M38-10).
-- **Replaceable integrations.** Every external service sits behind an adapter so a real provider replaces only the adapter (FR-M14-12, PRD §10).
-- **Small and cheap to run.** One Next.js app and one PostgreSQL database; no separate search engine, queue or cache.
-
-### 1.2 Pilot-mode constraints (always on)
-
-These come from PRD §3.3, §7.19 (M38) and `AGENTS.md`. They are design constraints, not features to switch off.
-
-| Constraint | How it is enforced |
-|---|---|
-| No real money (NG-P1) | The config guard refuses to start if `PILOT_MODE` is not on or a payment key is not a test key (`src/lib/config.ts`, FR-M14-13, FR-M38-07). Payments go through a simulator (§2.4). |
-| Nothing is binding (NG-P2) | Pilot banner on every page; every PDF carries the PILOT watermark (FR-M38-01, §10). |
-| No ID, bank or card data (NG-P3, FR-M38-04) | No such columns exist; `scripts/pii-scan.ts` checks column names and scans text for 16-digit NIK/card-like numbers (§11.2). |
-| Invite-only (FR-M38-02) | Sign-up requires an open `pilot_invites` row for the email. |
-| Not indexed (NG-P4, FR-M28-05) | The root layout sends `robots: noindex, nofollow` on every page; there is no sitemap. |
-| Email and in-app only (NG-P5) | The only notification channels are the `notifications` table and the email adapter. |
-| Bahasa Indonesia only, i18n-ready (NG-P6) | One message catalog, `messages/id.json` (§9). |
-| One property per operator, small role set (NG-P8) | `properties.operator_id` is unique; roles are checked by a fixed matrix (§8). |
-
-### 1.3 Non-goals for this design
-
-Everything in the PRD §7.20 backlog: real escrow and payouts, e-signature and e-meterai, Faktur Pajak, PPh 4(2), claims and disputes, change requests, child spaces and floor plans, public event discovery, paid ticketing, WhatsApp/SMS, English. The design keeps seams for some of them (payment adapter, catalog-based strings), but builds none of them.
+| ID | Objective (PRD §3.1) | How the design supports it |
+|---|---|---|
+| PG1 | Enquiry → quote → revision → acceptance → agreement → deposit → **Confirmed** → balance, without leaving Spot-In | §3 workflow, §4.2 sequences, §6 booking state machine |
+| PG2 | One enquiry to several venues, quotes compared side by side | Enquiry fan-out (≤ 5 per send, ≤ 10 open per event), comparison PDF |
+| PG3 | Confirmed booking → event page → registration → QR pass → check-in | Event-page sequence (§4.2), §10.2 discovery |
+| PG4 | ≥ 1 real venue sends a real quote | Operational, not provable in code |
+| PG5 | No sensitive personal data; every user accepted the pilot notice | No such columns, `scripts/pii-scan.ts`, `consent_records`, §8.4 no card/bank inputs |
+| PG6 | Fees, PPN, deposit/balance, hold, release and refunds reconcile to the Rupiah | Integer-Rupiah math, append-only ledger, `reconcile()` (§7, §17) |
 
 ---
 
-## 2. Architecture overview
+## 2. What changed since the November design
 
-### 2.1 Stack
+| Area | November (PRD v1.2) | Now (PRD v1.3) | Where in code |
+|---|---|---|---|
+| Builds | Build 1 merged, Build 2 on a branch, Build 3 planned | Builds 1–3 merged (PR #4, #6); D1–D7 pass | `e2e/d1-d2`, `d3-d4`, `d5-d7` |
+| Hosting | Not chosen (Q21) | Vercel Hobby (`hnd1`) + Supabase (`ap-northeast-1`), S3-compatible Supabase Storage, Vercel Cron daily + `/api/cron/tick` | `vercel.json`, `docs/ops/database.md` |
+| Access | Invite-only | `REGISTRATION_MODE=open` in production | `src/lib/config.ts`, `docs/ops/public-launch.md` |
+| Location | WIB/WITA/WIT per property, free-text city | DKI city + kecamatan dropdowns, WIB only | `src/lib/jakarta.ts`, `src/components/JakartaCitySelect.tsx`, `src/server/listings.ts`, `src/server/orgs.ts` |
+| Payments UI | Radio list of "uji" methods and three simulate buttons | Checkout page: bank VA + copy + how-to-pay, QRIS image, e-wallet, saved test card, "Saya sudah membayar" | `src/app/pemesanan/[id]/bayar/[requestId]/page.tsx`, `src/components/PayMethodPicker.tsx`, `src/adapters/payments.ts` |
+| Receipt numbers | `PILOT-XXXX-00001` | `INV-XXXX-YYYYMM-00001`, credit notes `CN-…` | `receiptNumber()` in `src/server/bookings.ts` |
+| Discovery | Unlisted event pages only | Opt-in "Jelajah acara" (`EVENT_DISCOVERY=on`, `event_pages.listed`) | `src/app/jelajah`, `listedEvents()` |
+| Negotiation | Revision comments | Optional proposed total + deal-stage indicator | `requestRevision()` in `src/server/quotes.ts`, messages `deal.*` |
+| Catalog | — | `catalog_venues` with floor plans, photos, budget tiers | `db/migrations/007`, `008`, `src/server/catalog.ts`, `/katalog` |
+| Look | Green design system from `docs/mockups` | Peerspace-style, purple brand, pin logo | `src/app/globals.css`, `src/components/HeroStage.tsx` |
+| Sign-in | Email + password, magic link | Plus optional Google sign-in | `src/server/google.ts` |
+| Photos | Venue uploads only | Uploads resized in the browser (≤ 4 MB), optional illustrative stock photos labelled "Foto ilustrasi" | `spaces.demo_photo_url`, `scripts/demo-photos.ts` |
 
-| Layer | Choice | Notes |
-|---|---|---|
-| Web framework | **Next.js 16** (App Router, React 19, server components, **server actions**) + TypeScript strict | Pages and API routes in `src/app` use Bahasa Indonesia slugs (`/cari`, `/pemesanan/[id]`, `/venue/enquiry/[id]/penawaran`). |
-| UI | Tailwind CSS v4 + shadcn/ui (Radix) components, ported from `docs/mockups` | The move onto the mock-up design system is on `build-2` (commit "UI: move the app onto the mock-ups design system"). |
-| Database | **PostgreSQL 16** with **PostGIS**, **pg_trgm**, **btree_gist**, plus `citext` and `unaccent` | Data, availability, distance, fuzzy search, jobs, rate limits and settings all live here. |
-| Data access | **postgres.js** with tagged-template SQL; plain SQL migrations in `db/migrations` | No ORM. The Build 1 plan named Drizzle; raw SQL was used instead because geography types and exclusion constraints are central. |
-| Validation | zod (config), explicit checks in services | |
-| Auth | Own implementation: sessions table, argon2 password hashes (`@node-rs/argon2`), email magic links, Google OAuth, TOTP (`otplib`) | The Build 1 plan named Auth.js; a small own session layer was built instead. |
-| Maps | Leaflet + react-leaflet with OpenStreetMap tiles; Nominatim geocoding once on save | |
-| PDFs and QR | `pdf-lib` (server-side), `qrcode` (for passes, Build 3) | |
-| Images | `sharp` (resize, WebP) | |
-| Tests | Vitest (unit + integration on a real PostGIS database), Playwright + axe-core (end to end) | |
-| CI | GitHub Actions: lint, typecheck, tests, build, e2e, PII scan, `npm audit`, gitleaks | `.github/workflows/ci.yml` |
+---
 
-### 2.2 Layers
+## 3. Business workflow
 
-The code is split so that business rules never depend on the web framework:
+**Intent:** turn a fragmented, chat-based process into one auditable loop — *find a space → agree a price →
+commit (agreement + deposit) → prepare (documents, balance, event page) → run the event → settle* — where
+every deadline is enforced by the system on the application clock and every Rupiah is traceable in a
+ledger. In the pilot the loop is a realistic rehearsal: money and agreements are simulated, so venues and
+organizers can practise the flow without legal or financial risk (PRD §1.2, decision #12).
 
-| Layer | Path | Responsibility |
-|---|---|---|
-| Pages and routes | `src/app` | Render pages (server components), API routes for files, PDFs, webhooks, cron, health. No business rules. |
-| Web glue | `src/web` | Session cookie, `actor()`, server actions (`src/web/actions/*`), the `run()` wrapper that maps service errors to catalog messages and adds a reference ID to unknown errors (PRD §12.7). |
-| Domain services | `src/server` | One file per module group (`accounts`, `orgs`, `listings`, `calendar`, `search`, `enquiries`, `messaging`, `quotes`, `bookings`, `ledger`, `documents`, `admin`, `notify`). Framework-free, covered by integration tests. Every service call takes an `Actor` and checks permissions itself. |
-| Core library | `src/lib` | Config and pilot guard, DB pool, app clock, business days, time zones, money, quote math, permissions matrix, masking, settings, jobs, audit, rate limits, PDF renderer, i18n. |
-| Adapters | `src/adapters` | Payments, email, storage, virus scanner, geocoder. The only code that talks to the outside world. |
-| Schema | `db/migrations` | `001_core.sql` (Build 1 schema), `002_reference_data.sql` (holidays, search synonyms), `003_search_doc.sql` (search document and indexes), `004_quotes_bookings_payments.sql` (Build 2, in progress). |
+Step ownership below follows the role matrix in PRD §4.3 and `src/lib/permissions.ts:10-38`; ⚠️ owner to
+confirm the business intent wording.
 
-### 2.3 Architecture diagram
+```mermaid
+flowchart TD
+    subgraph admin["Spot-In Admin (TOTP 2FA)"]
+      a1(["Start: invite pilot user"])
+      a2{"Operator verified and space approved?"}
+      a3["Resolve reported problem: release as is or adjust"]
+    end
+    subgraph venue["Venue operator: Owner / Staff / Viewer"]
+      v1["Sign up, property with map pin, spaces, rate cards, required documents"]
+      v2["Submit spaces for review"]
+      v3["Read enquiry, place tentative hold"]
+      v4["Draft quote"]
+      v5{"Staff author and total at or above approval threshold?"}
+      v6["Owner approves quote"]
+      v7["Accept pilot agreement (second)"]
+      v8["Review required documents"]
+    end
+    subgraph org["Organizer: Owner / Member"]
+      o1["Search, shortlist, send enquiry to up to 5 spaces"]
+      o2{"Quote acceptable?"}
+      o3["Request revision"]
+      o4["Accept quote and pilot terms"]
+      o5["Accept pilot agreement (first)"]
+      o6["Pay deposit (sandbox)"]
+      o7["Upload documents, pay balance (sandbox)"]
+      o8["Publish unlisted event page, check attendees in"]
+    end
+    subgraph sys["Spot-In system: jobs on the app clock"]
+      s1["Booking created, booking hold on the dates"]
+      s2{"Agreement by both and deposit paid before the deadline?"}
+      s3["Confirmed: hold becomes booked"]
+      s4(["Lapsed: dates released, payments refunded (simulated)"])
+      s5["Event end: 72 h post-event window"]
+      s6{"Problem open?"}
+      s7(["Settled: simulated release to venue payable"])
+    end
+    subgraph att["Attendee: event-page link only"]
+      t1["Register, confirm by email link"]
+      t2(["QR pass, checked in at the event"])
+    end
+
+    a1 --> v1 --> v2 --> a2
+    a2 -->|no, with reason| v1
+    a2 -->|yes, spaces searchable| o1
+    o1 --> v3 --> v4 --> v5
+    v5 -->|yes| v6 --> o2
+    v5 -->|no| o2
+    o2 -->|no| o3 --> v4
+    o2 -->|yes| o4 --> s1 --> o5 --> v7 --> o6 --> s2
+    s2 -->|yes| s3
+    s2 -->|no| s4
+    s3 --> o7 --> v8 --> s5
+    s3 --> o8 --> t1 --> t2 --> s5
+    s5 --> s6
+    s6 -->|yes| a3 --> s7
+    s6 -->|no| s7
+```
+
+Not drawn (to keep the main path readable): cancellation by the organizer (Owner) or the venue (Owner) at
+any point between Confirmed and the event, and the venue's no-show record on an event day — see sequence B8.
+Backup quotes on held dates — see B5.
+
+---
+
+## 4. Architecture and deployment
+
+**Production deployment (Dec 2026).** The app runs on **Vercel** (project on the team member's personal
+account, deployed from the personal mirror `DanielPatar/SPOT-IN` of the private org repo; function region
+`hnd1`, Tokyo). The database is **Supabase PostgreSQL** in `ap-northeast-1` (Tokyo) through the session
+pooler with `sslmode=require`; files go to Supabase Storage through its S3-compatible endpoint
+(`STORAGE_DRIVER=s3`). Scheduled jobs run through `/api/cron/tick` (Vercel Cron daily, optional external
+scheduler every 5 minutes). Email goes through SMTP (`EMAIL_DRIVER=smtp`). The diagrams below were drawn for
+a single Node server in November; on Vercel the same components run as serverless functions and the
+in-process ticker is replaced by the cron route.
+
+### 4.1 Component and deployment diagrams
+
+**Component view.** One Next.js 16 application (App Router, React 19, server actions, TypeScript strict)
+running in one Node 22 process, backed by one PostgreSQL 16 database with PostGIS, pg_trgm, btree_gist,
+citext and unaccent. There is no separate API service, queue broker or search engine: background work is a
+`jobs` table polled on the application clock, and search is SQL. Data access is raw SQL through
+[postgres.js](https://github.com/porsager/postgres) (`src/lib/db.ts`); the schema is five hand-written SQL
+migrations (`db/migrations/001`–`005`, applied by `scripts/migrate.ts`). Every external call goes through
+`src/adapters/*` (rule in `AGENTS.md`).
 
 ```mermaid
 flowchart LR
-  subgraph Browser
-    UI["Pages (React server + client components)<br/>Leaflet map, forms"]
-  end
+    browser(["Browser<br/>organizer, venue member, attendee, Admin"])
 
-  subgraph NextApp["Next.js 16 app (Node runtime)"]
-    direction TB
-    Pages["src/app<br/>pages + API routes"]
-    Actions["src/web<br/>server actions, session, run()"]
-    Services["src/server<br/>domain services<br/>(quotes, bookings, ledger, …)"]
-    Lib["src/lib<br/>clock, money, quote-math,<br/>permissions, jobs, pdf, i18n"]
-    Ticker["instrumentation.ts<br/>job ticker every 30 s"]
-    Adapters["src/adapters"]
-  end
+    subgraph app["Next.js 16 app - one Node 22 process"]
+      pages["Pages and layouts<br/>src/app (Bahasa Indonesia slugs)"]
+      actions["Server actions<br/>src/web/actions/*"]
+      routes["Route handlers<br/>src/app/api/*"]
+      services["Domain services<br/>src/server/*.ts<br/>accounts, orgs, listings, calendar, search,<br/>enquiries, messaging, quotes, bookings,<br/>lifecycle, event-pages, ledger, admin"]
+      core["Platform core - src/lib<br/>config + pilot guard, app clock, money,<br/>business days, permissions, jobs, audit,<br/>rate limit, masking, PDF"]
+      adapters["Adapters - src/adapters<br/>payments, email, storage, scanner, geocoder"]
+      ticker["Job ticker<br/>src/instrumentation.ts, every 30 s"]
+    end
 
-  subgraph PG["PostgreSQL 16"]
-    direction TB
-    Tables["tables + constraints<br/>calendar_no_overlap (GiST)"]
-    Ext["PostGIS · pg_trgm · btree_gist<br/>citext · unaccent"]
-    Jobs["jobs table (queue)"]
-  end
+    db[("PostgreSQL 16<br/>PostGIS, pg_trgm, btree_gist")]
+    store[("File storage<br/>local disk or S3-compatible")]
+    clam["ClamAV clamd<br/>TCP 3310"]
+    smtp["SMTP email provider"]
+    nomi["Nominatim geocoder"]
+    google["Google OAuth / OIDC"]
+    tiles["OSM tile server"]
+    sim["Payment simulator<br/>in-process"]
+    cron["External scheduler<br/>optional"]
+    uptime["Uptime monitor"]
 
-  subgraph External["External services (behind adapters)"]
-    Pay["Payment simulator<br/>(Xendit test mode: Phase 2 path)"]
-    Mail["SMTP provider / outbox"]
-    Store["Local disk / S3-compatible"]
-    Scan["ClamAV (clamd) / EICAR check"]
-    Geo["Nominatim"]
-    Tiles["OSM tiles"]
-  end
-
-  Cron["External scheduler<br/>POST /api/cron/tick"]
-
-  UI -- "HTTPS: pages, server actions" --> Pages
-  UI -- "map tiles" --> Tiles
-  Pages --> Actions --> Services
-  Services --> Lib
-  Services --> Adapters
-  Lib -- "postgres.js" --> PG
-  Services -- "postgres.js" --> PG
-  Ticker --> Lib
-  Cron --> Pages
-  Adapters --> Pay
-  Adapters --> Mail
-  Adapters --> Store
-  Adapters --> Scan
-  Adapters --> Geo
-  Pay -. "HMAC-signed callback<br/>POST /api/payments/webhook" .-> Pages
+    browser -->|"HTTPS: pages, server actions (forms)"| pages
+    browser -->|"HTTPS GET: files, PDFs, CSV, messages poll"| routes
+    browser -->|"map tiles, direct from browser"| tiles
+    pages --> services
+    actions --> services
+    routes --> services
+    ticker -->|"tick(): claim due jobs"| services
+    cron -->|"POST /api/cron/tick, Bearer APP_SECRET"| routes
+    uptime -->|"GET /api/health"| routes
+    services --> core
+    services -->|"SQL over TCP (postgres.js pool, max 10)"| db
+    core --> db
+    services --> adapters
+    adapters -->|"put/get objects, SigV4"| store
+    adapters -->|"INSTREAM scan on upload"| clam
+    adapters -->|"send mail after outbox insert"| smtp
+    adapters -->|"geocode once on property save"| nomi
+    services -->|"code exchange + userinfo"| google
+    adapters -->|"createCharge"| sim
+    sim -.->|"HMAC-signed callback, handled in-process"| services
 ```
 
-### 2.4 Adapters
+| Component | Responsibility | Evidence |
+|---|---|---|
+| Pages (`src/app`) | Server-rendered screens for venue (`/venue/*`), organizer (`/acara/*`, `/enquiry/*`, `/pemesanan/*`), attendee (`/e/[slug]`, `/kartu/*`), admin (`/admin/*`) | `src/app/**/page.tsx` |
+| Server actions (`src/web/actions`) | Parse forms, resolve the session (`actor()`), call one service, map errors to catalog messages | `src/web/action.ts:12-29` |
+| Route handlers (`src/app/api`) | File/PDF/CSV downloads, Google OAuth, payment webhook, cron tick, health | 15 `route.ts` files |
+| Domain services (`src/server`) | All business rules and permission checks; framework-free; covered by Vitest integration tests on a real DB | `tests/*.test.ts` |
+| Platform core (`src/lib`) | Pilot guard, app clock, integer-Rupiah math, business days, role tables, job queue, audit, rate limiter | `src/lib/*.ts` |
+| Adapters (`src/adapters`) | Only place that talks to external systems; drivers switch by env (`EMAIL_DRIVER`, `STORAGE_DRIVER`, `SCANNER_DRIVER`, `GEOCODER_DRIVER`) | `src/lib/config.ts:14-30` |
 
-All external calls go through `src/adapters` (`AGENTS.md`, PRD §10). Each adapter picks a driver from config.
+**Deployment & access boundary.** ⚠️ No hosting provider, region, network layout or TLS terminator is chosen
+yet (PRD §15.3 **Q21**; README describes only local and CI runs; `docker-compose.yml` is for development).
+The diagram shows what the code requires; the zone placement of the database, storage and ClamAV is an
+assumption to confirm.
 
-| Adapter | File | Drivers | Notes |
+```mermaid
+flowchart TB
+    att["Attendee<br/>no org role, from any network"]
+    orgu["Organizer Owner / Member<br/>from any network"]
+    ven["Venue Owner / Staff / Viewer<br/>from any network"]
+    adm["Spot-In Admin<br/>from any network"]
+    ops["Hosting scheduler / uptime monitor"]
+    prov["Payment provider<br/>not connected yet, Q22"]
+
+    subgraph public["Public Internet - publicly accessible (host and TLS: Q21, not chosen)"]
+      web["Next.js app over HTTPS<br/>all pages, server actions, /api/*"]
+      hook["/api/payments/webhook<br/>no session, HMAC header"]
+      tick["/api/cron/tick<br/>no session, Bearer APP_SECRET"]
+      health["/api/health<br/>no auth"]
+    end
+
+    subgraph private["Private to the app - assumed, confirm with Q21"]
+      pg[("PostgreSQL 16 + PostGIS")]
+      obj[("S3-compatible bucket")]
+      av["ClamAV clamd"]
+    end
+
+    subgraph saas["Third-party services - public internet"]
+      g["Google accounts"]
+      n["Nominatim"]
+      m["SMTP provider"]
+      osm["OSM tiles"]
+    end
+
+    att -->|"event-page link, email magic link or verified account"| web
+    orgu -->|"email + password, magic link, or Google sign-in"| web
+    ven -->|"email + password, magic link, or Google sign-in"| web
+    adm -->|"same login + TOTP 2FA required for /admin"| web
+    prov -.->|"HMAC-signed callback"| hook
+    ops --> tick
+    ops --> health
+    web --> pg
+    web --> obj
+    web --> av
+    web --> g
+    web --> n
+    web --> m
+    att -.->|"browser loads tiles"| osm
+    orgu -.-> osm
+    ven -.-> osm
+```
+
+| Entry point | Who | Login method (from code) | Gate |
 |---|---|---|---|
-| Payments | `payments.ts` | `Simulator` only (Build 2, in progress) | Interface `PaymentProvider.createCharge()`. The simulator returns test instructions (test VA number, test QRIS string, test e-wallet, test card hint) and produces HMAC-signed callbacks with the same states a provider would send: `paid`, `expired`, `failed` (FR-M14-13). A Xendit test-mode driver is not built (open question Q22). |
-| Email | `email.ts` | `outbox` (dev/test/demo), `smtp` | Every email is first written to `email_outbox`; the `outbox` driver stops there and the dev viewer `/dev/mail` shows it (not in the pilot environment). Bounces are recorded on the user (FR-M21-07). |
-| Storage | `storage.ts` | `local`, `s3` (SigV4 signing written by hand) | Files are served only through `/api/files/[id]` with an HMAC-signed, expiring URL, and only if `scan_status = 'clean'`. |
-| Virus scan | `scanner.ts` | `eicar` (dev/test: detects the EICAR test string), `clamd` | Every upload is scanned before it is stored (FR-M9-02, FR-M10-02). |
-| Geocoder | `geocoder.ts` | `nominatim`, `fake` | Called once on save, results cached in `geocode_cache`; the map pin is the source of truth (PRD §10). |
+| All pages and server actions | Organizer, venue member, attendee | Email + password (argon2), email magic link, optional Google sign-in (consumer Google accounts, OIDC `openid email profile`); session cookie `spotin_session` (httpOnly, SameSite=Lax, `secure` when `APP_URL` is https, 30-day max age, idle revoke after `session_idle_days` = 30) | Invite-only sign-up (`pilot_invites` or `ADMIN_EMAILS`); verified email required for enquiry, quote, accept, pay, register (`src/server/access.ts:42-46`); role checks per action (`src/lib/permissions.ts`) |
+| `/e/[slug]` (event page), `/kartu/[token]` (pass), `/s/[token]` (shared shortlist) | Anyone with the link | None to view; registering creates a quick-attendee account confirmed through an emailed link | Unguessable random slug/token; `noindex`, `robots.txt` disallows `/` |
+| `/admin/*` | Spot-In Admin | Same login **plus** TOTP enrolled and passed in this session (`src/web/session.ts:36-41`) | `is_admin` flag (set when the sign-up email is in `ADMIN_EMAILS`); no network restriction ⚠️ |
+| `/api/payments/webhook` | Payment provider (today: never called; the simulator calls the handler in-process) | HMAC-SHA256 `x-callback-signature` keyed with `APP_SECRET` | Signature check, dedupe on `(provider, event_id)` |
+| `/api/cron/tick` | External scheduler (optional; the in-process ticker also runs) | `Authorization: Bearer $APP_SECRET`, constant-time compare | — |
+| `/api/health` | Uptime monitor | None | Returns env name and pilot flag |
+| `/dev/mail` | Developers | Session | 404 in `pilot` |
 
-### 2.5 Request handling
+⚠️ **Login-method compliance gap.** The skill's standard requires **Apps Gateway SSO** or **Company Google
+OAuth** on every entry point. Spot-In uses email/password, magic links and consumer Google sign-in for
+external users, and the same methods (+ TOTP) for its Admin. For a public marketplace whose users are
+outside the company this may be intended, but it is a deviation that needs an explicit decision (open
+question 3).
 
-- **Reads** happen in server components that call services directly with the current `Actor` (user ID + IP).
-- **Writes** go through server actions in `src/web/actions/*`. Each action is wrapped in `run()`, which converts `AppError` (catalog key + values), `PermissionError` and `NotVerifiedError` into a user-facing message. Unknown errors are logged with an 8-character reference ID that is shown to the user (§12.7).
-- **API routes** exist only where a browser or an external system needs a plain HTTP endpoint: file and PDF downloads, the account data export, the payment webhook, the cron tick, Google OAuth, the message poll, and `/api/health`.
+### 4.2 Sequence diagrams and system boundaries
 
----
+Conventions: `box` = system boundary (blue = Spot-In, yellow = external). **Green `rect` = financial-asset
+flow** (payment, refund, ledger posting, settlement). `alt` = role-based or state-based differences. All
+times come from the application clock (`src/lib/clock.ts`). Major use cases follow the PRD demo script D1–D7
+(PRD §13.1) — ⚠️ owner to confirm that these are the "major" flows.
 
-## 3. Key flows (sequence diagrams)
-
-### 3.1 Enquiry → quote → acceptance → agreement → sandbox deposit → Confirmed
-
-(Build 1 for the enquiry; Build 2, in progress, for the rest. PRD §6.2–§6.5.)
-
-```mermaid
-sequenceDiagram
-  autonumber
-  actor Rina as Rina (organizer)
-  actor Budi as Budi (venue Staff)
-  actor Owner as Venue Owner
-  participant App as Spot-In services
-  participant DB as PostgreSQL
-  participant Pay as Payment simulator
-
-  Rina->>App: Send enquiry to 3 spaces (FR-M9-03)
-  App->>DB: insert 3 enquiries + threads, deadline = 2 business days (§11.6)
-  App->>DB: schedule jobs enquiry.reminder (−24 h, −4 h), enquiry.expire
-  Budi->>App: Create quote (prefilled from rate card, FR-M12-01)
-  App->>DB: insert quote v1 (draft) with pricing_snapshot
-  Budi->>App: Send
-  App->>DB: sendChecks: operator verified, no Booked/Blocked overlap, buffer ok
-  alt venue total ≥ approval threshold and sender is not Owner
-    App->>DB: status = pending_approval
-    App-->>Owner: notify quote_approval_needed
-    Owner->>App: Approve (FR-M12-05)
-  end
-  App->>DB: tx: older sent version → superseded, this one → sent (is_backup if others' holds overlap), valid_until
-  App->>DB: schedule quote.expire at valid_until
-  App-->>Rina: notify quote_sent / quote_revised
-  Rina->>App: Accept v2 + accept pilot booking terms (FR-M12-10)
-  App->>App: acceptBlocker(): sent, not expired, not "event changed", no live conflicts
-  App->>DB: BEGIN, lock quote, release own tentative hold,<br/>insert booking, insert booking_hold entries (exclusion constraint),<br/>quote → accepted, enquiry → accepted, payment_requests (deposit or full),<br/>agreement (generating), audit, COMMIT
-  Note over App,DB: A concurrent acceptance fails with 23P01 → "Tanggal ini baru saja diambil" (AC-M6-2)
-  App->>DB: schedule booking.deposit_deadline, payment reminders, booking.balance_issue
-  App->>App: generateAgreement(): render PDF, store, sha256 (FR-M13-02/07)
-  App-->>Rina: notify agreement_ready
-  Rina->>App: Accept agreement (tick + typed full name)
-  App->>DB: agreement → accepted_by_organizer, PDF regenerated with acceptance
-  Budi->>App: Accept agreement (organizer must be first, FR-M13-09)
-  App->>DB: agreement → accepted_by_both
-  Rina->>App: Pay deposit with test VA
-  App->>Pay: createCharge()
-  Pay-->>App: pending + test VA number
-  Rina->>App: "Simulate paid" (test mode)
-  Pay-->>App: signed callback (paid)
-  App->>DB: store webhook raw (unique provider+event_id),<br/>tx: payment → paid, request → paid, ledger held ← organizer_paid, receipt PILOT-…
-  App->>DB: maybeConfirm(): agreement accepted_by_both AND deposit paid →<br/>booking confirmed, booking_hold → booked
-  App->>DB: expire backup quotes on these dates ("dates_booked"), notify competing enquiries
-  App-->>Rina: notify booking_confirmed
-  App-->>Budi: notify booking_confirmed
-```
-
-### 3.2 Backup quote on held dates
-
-(Build 2, in progress. PRD §6.6, FR-M12-13, AC-M12-4/5.)
+**B1. Venue onboarding and listing review (D1)**
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  actor Sari as Sari (organizer B)
-  actor Budi as Budi (venue)
-  participant App as Spot-In services
-  participant DB as PostgreSQL
+    box rgb(235,235,235) Users
+      actor Admin as Spot-In Admin
+      actor Owner as Venue Owner
+    end
+    box rgb(210,230,255) Spot-In
+      participant App as Next.js actions and services
+      participant DB as PostgreSQL
+    end
+    box rgb(255,245,205) External
+      participant Mail as Email adapter (outbox, SMTP)
+      participant Geo as Nominatim
+      participant AV as ClamAV
+    end
 
-  Note over DB: Rina's booking_hold covers 12–14 Dec
-  Sari->>App: Enquiry for 13 Dec
-  Budi->>App: Send quote to Sari
-  App->>DB: conflicts(): others' booking_hold overlaps → is_backup = true
-  App-->>Sari: notify quote_backup ("Tanggal sedang ditahan")
-  Sari->>App: Open quote
-  App->>App: acceptBlocker() → quotes.datesHeld (Accept disabled)
-  alt Rina's booking is confirmed
-    App->>DB: expireBackupsForBooking(): Sari's quote → expired, expire_reason = dates_booked
-    App-->>Sari: notify quote_dates_booked ("Tanggal sudah dipesan")
-  else Rina's booking lapses (see 3.3)
-    App->>DB: onHoldsReleased(): for each overlapping backup quote with no remaining conflict,<br/>extend valid_until to ≥ 2 business days after release
-    App-->>Sari: notify quote_backup_acceptable
-    Sari->>App: Accept
-    App->>DB: same acceptance transaction as 3.1, first commit wins, others get 23P01
-  end
+    Admin->>App: invitePilotUser(email, roleHint)
+    Note over App: requireAdminPage - is_admin and TOTP passed in this session
+    App->>DB: insert pilot_invites, auth_tokens, audit_log
+    App->>Mail: invitation email
+    Owner->>App: signUp(invited email, password, pilot notice, 18+)
+    App->>DB: users, consent_records (terms, privacy, pilot_notice)
+    App->>Mail: verification link
+    Owner->>App: createOrganization(venue_operator) and saveProperty(address, pin)
+    App->>Geo: geocode once on save (1 req/s, cached in geocode_cache)
+    App->>DB: properties.geo (pin is the source of truth)
+    Owner->>App: createSpace, setRateCard, addSpacePhotos
+    App->>AV: scan each upload, then resize to WebP
+    App->>DB: spaces, rate_cards, add_ons, files
+    Owner->>App: submitForVerification, submitSpace
+    App->>DB: organizations.verification_status = pending, spaces.status = in_review
+    Admin->>App: verifyOrganization(method, note) then approveSpace
+    alt operator verified and pin present
+      App->>DB: spaces.status = published, audit_log
+      App-->>Owner: notification and email "space approved"
+    else not verified or no pin
+      App-->>Admin: error listings.operatorNotVerified or listings.pinRequired
+    end
 ```
 
-Notes:
-
-- A quote can't be sent at all for dates that are **Booked** or **Blocked**; the venue sees the conflicting booking reference (§12.1).
-- `is_backup` is set when the quote is sent. Whether Accept is enabled is computed live by `acceptBlocker()` from the calendar each time the quote is shown or accepted, so a quote that loses a race simply shows "dates held" again behind the new booking hold.
-- Releasing or expiring a **tentative** hold also calls `onHoldsReleased()` (`src/server/calendar.ts`), so backup quotes behind tentative holds behave the same way.
-
-### 3.3 Lapse (agreement or deposit deadline missed)
-
-(Build 2, in progress. PRD §6.5 step 5, FR-M14-06, §12.3, §12.4.)
+**B2. Search, shortlist, enquiry fan-out and tentative hold (D2)**
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  participant Clock as App clock / job ticker
-  participant App as bookings service
-  participant DB as PostgreSQL
-  actor Parties as Organizer + venue
-  actor Backup as Backup-quote holders
+    box rgb(235,235,235) Users
+      actor Org as Organizer (Owner or Member)
+      actor Staff as Venue Owner or Staff
+      actor Anyone as Anyone with a share link
+    end
+    box rgb(210,230,255) Spot-In
+      participant App as Next.js actions and services
+      participant DB as PostgreSQL
+      participant Jobs as jobs table
+    end
 
-  Clock->>App: job booking.deposit_deadline (run_at = deposit_due_at)
-  App->>DB: status still pending_agreement_and_deposit and due ≤ now?
-  App->>DB: BEGIN, booking → lapsed, release calendar entries (release_reason = lapsed),<br/>agreement → voided, open payment requests → cancelled, pending payments → expired,<br/>refundAllPaid(): ledger refunds ← held + credit note per receipt, audit, COMMIT
-  App->>DB: cancel all booking:{id}:* jobs
-  App-->>Parties: notify booking_lapsed
-  App->>App: onHoldsReleased(space, ranges)
-  App-->>Backup: notify quote_backup_acceptable (validity extended)
-  Note over App,DB: Late deposit (§12.1): a "paid" callback after lapse re-inserts booked entries if the dates are still free (booking → balance_due),<br/>if the exclusion constraint rejects them, the payment is refunded (simulated) and both sides are told.
+    Org->>App: searchSpaces(q, dates, filters, near me)
+    App->>DB: one SQL query - filters, availability anti-join on calendar_entries, PostGIS distance, trigram + full-text on search_doc, synonyms
+    App-->>Org: list and map results
+    Org->>App: createShortlist, addToShortlist, createShareLink
+    Anyone->>App: GET /s/[token] (view only, logged out)
+    Org->>App: sendEnquiries(event, up to 5 spaces, answers)
+    Note over App: requireVerified, rate limit 30 per hour, advisory lock per org - max 10 open per event, 20 new per day
+    App->>DB: enquiries (one open per event and space), threads, response_deadline_at = 2 business days
+    App->>Jobs: enquiry.reminder (24 h and 4 h before), enquiry.expire
+    Staff->>App: markViewed, postMessage (contacts masked before confirmation)
+    Staff->>App: placeTentativeHold(enquiry, days 1 to 14)
+    alt dates free (exclusion constraint calendar_no_overlap)
+      App->>DB: calendar_entries kind = tentative_hold, expires_at
+      App->>Jobs: hold.expire, hold.expiring
+    else overlap
+      App-->>Staff: calendar.holdConflict
+    end
+    alt role = Viewer
+      Note over Staff,App: Viewer can read enquiries but respond, hold and quote return a permission error
+    end
 ```
 
-### 3.4 Build 3 flows (planned)
+**B3. Quote, approval threshold, revision and acceptance (D3)**
 
-Event page → registration → pass → check-in (PRD §6.8–§6.9), post-event window and simulated release (§6.10), and cancellations with policy-based refunds (§6.11–§6.12) are not built. They will reuse the same building blocks: the job queue for the post-event window and the 10:00 release on the next business day (`nextBusinessDayAt()` already exists in `src/lib/business-days.ts`), the ledger `post()` function for release and refunds, and `renderPdf()` for passes and settlement statements.
+```mermaid
+sequenceDiagram
+    box rgb(235,235,235) Users
+      actor Staff as Venue Staff
+      actor VOwner as Venue Owner
+      actor Org as Organizer
+    end
+    box rgb(210,230,255) Spot-In
+      participant Q as quotes.ts
+      participant B as bookings.ts
+      participant DB as PostgreSQL
+      participant Jobs as jobs table
+    end
 
----
+    Staff->>Q: draftQuote(enquiry) - prefilled from rate card and mandatory add-ons
+    Staff->>Q: updateDraft(lines, schedule, validity)
+    Note over Q: quoteTotals - integer Rupiah, half-up per line, pricing_snapshot frozen
+    Staff->>Q: submitQuote
+    alt Staff author and venueTotal at or above approval_threshold
+      Q->>DB: quotes.status = pending_approval
+      Q-->>VOwner: approval needed
+      VOwner->>Q: approveQuote (or returnQuote with comment)
+    else Owner author or below threshold
+      Note over Q: sent directly
+    end
+    Q->>DB: in one transaction - lock quote, supersede previous version, status = sent, is_backup if dates held by others
+    Q->>Jobs: quote.expire at valid_until
+    Org->>Q: requestRevision(general and per-line comments)
+    Staff->>Q: v2 draft, submit - organizer sees the line diff
+    Org->>Q: comparison PDF across venues (GET /api/documents/compare)
+    Org->>B: acceptQuote(v2, acceptPilotTerms)
+    rect rgb(216,245,216)
+      B->>DB: BEGIN, SELECT quote FOR UPDATE (must be sent)
+      B->>DB: release own tentative hold, insert booking (reference BK-nnnn)
+      B->>DB: insert booking_hold ranges - exclusion constraint makes concurrent acceptances fail
+      B->>DB: payment_requests (deposit + Spot-In fee, or one full payment), agreements = generating, COMMIT
+    end
+    alt overlap error
+      B-->>Org: quotes.datesJustTaken, venue notified
+    else committed
+      B->>Jobs: booking.deposit_deadline, payment reminders (D-3, D-1, D-0), booking.balance_issue
+      B-->>Org: booking workspace, agreement PDF generated
+    end
+```
 
-## 4. Data model
+**B4. Pilot agreement, sandbox deposit, webhook and confirmation (D4, D5 balance)**
 
-### 4.1 Conventions
+```mermaid
+sequenceDiagram
+    box rgb(235,235,235) Users
+      actor Org as Organizer (Owner or Member)
+      actor Ven as Venue Owner or Staff
+    end
+    box rgb(210,230,255) Spot-In
+      participant B as bookings.ts
+      participant L as ledger.ts
+      participant DB as PostgreSQL
+      participant Jobs as jobs table
+    end
+    box rgb(255,245,205) Payment provider (simulator today)
+      participant Pay as Payment adapter
+    end
 
-- Primary keys are `uuid` (`gen_random_uuid()`), except append-only logs (`bigserial`).
-- All instants are `timestamptz`. Local dates and times (event days, operating hours) are stored as text in JSON and interpreted in the **property's** time zone (`properties.timezone` ∈ `Asia/Jakarta`, `Asia/Makassar`, `Asia/Jayapura`).
-- All money is `bigint` integer Rupiah; rates are integer **basis points** (1% = 100 bps).
-- Emails are `citext`. Small nested structures (rate seasons aside) use `jsonb`: quote lines and totals, event days, property required documents, space capacities, agreement acceptances.
-- Every timestamp written by a service comes from the application clock (§7.1), not from `now()` in SQL, so the demo clock affects data too. (Exceptions: `settings.changed_at` and `jobs.created_at` use database `now()`.)
+    Org->>B: acceptAgreement(tick, typed full name)
+    B->>DB: agreements.status = accepted_by_organizer, acceptances JSON, audit_log
+    Ven->>B: acceptAgreement(tick, typed full name)
+    B->>DB: agreements.status = accepted_by_both, PDF regenerated with acceptance page
+    Org->>B: startPayment(request, method test_va / test_qris / test_ewallet / test_card)
+    rect rgb(216,245,216)
+      B->>Pay: createCharge(reference, amount, method, expiresAt)
+      Pay-->>B: providerRef SIM-uuid, test instructions
+      B->>DB: payments status = pending
+      Org->>B: simulatePayment(paid) - test mode only
+      B->>Pay: build callback, HMAC-SHA256 with APP_SECRET
+      Pay-->>B: handleCallback(payload, signature)
+      B->>DB: insert payment_webhooks ON CONFLICT (provider, event_id) DO NOTHING
+      alt signature bad
+        B-->>Pay: rejected (401 on the HTTP route)
+      else duplicate event id
+        B-->>Pay: duplicate, nothing applied
+      else new event
+        B->>DB: BEGIN, UPDATE payments SET paid WHERE status IN (pending, expired)
+        B->>DB: payment_requests = paid
+        B->>L: post(held <- organizer_paid, amount)
+        B->>DB: receipt INV-XXXX-YYYYMM-nnnnn (counter upsert), COMMIT
+      end
+    end
+    B->>DB: maybeConfirm - BEGIN, SELECT booking FOR UPDATE
+    alt agreement accepted_by_both and deposit or full paid
+      B->>DB: status = confirmed (balance_due or fully_paid), booking_hold becomes booked
+      B->>Jobs: cancel deposit_deadline, schedule readiness D-7 and D-3, event_start, event_end
+      B-->>Org: booking confirmed, competing enquiries and backup quotes told
+    else still missing a step
+      Note over B: stays pending_agreement_and_deposit
+    end
+    Jobs->>B: booking.balance_issue (7 days before balance due)
+    B->>DB: payment_requests kind = balance (ON CONFLICT DO NOTHING), status = balance_due
+    Note over Org,B: the balance is paid with the same startPayment and callback path, then status = fully_paid
+```
 
-### 4.2 Main tables
+**B5. Lapse and backup quote on held dates (D4)**
 
-**Build 1 (on `main`)** — `001_core.sql`, `002_reference_data.sql`, `003_search_doc.sql`:
+```mermaid
+sequenceDiagram
+    box rgb(235,235,235) Users
+      actor Sari as Organizer B (backup holder)
+      actor Rina as Organizer A
+    end
+    box rgb(210,230,255) Spot-In
+      participant Q as quotes.ts
+      participant B as bookings.ts
+      participant DB as PostgreSQL
+      participant Jobs as jobs table
+    end
 
-| Area | Tables | Key constraints and notes |
+    Note over Rina,DB: Rina accepted - booking_hold on the dates, deposit not yet paid
+    Q->>DB: venue sends Sari a quote - conflicts() finds the hold, is_backup = true
+    Q-->>Sari: "Dates currently on hold", Accept disabled (acceptBlocker = quotes.datesHeld)
+    alt Rina's booking confirms
+      B->>DB: expireBackupsForBooking - backup quote expired, reason dates_booked
+      B-->>Sari: quote_dates_booked
+    else deposit deadline passes (demo clock +4 days)
+      Jobs->>B: booking.deposit_deadline
+      rect rgb(216,245,216)
+        B->>DB: BEGIN, UPDATE bookings SET lapsed WHERE status = pending_agreement_and_deposit
+        B->>DB: release calendar entries, void agreement, cancel open requests, expire pending payments
+        B->>DB: refundAllPaid - ledger refunds <- held, credit notes, COMMIT
+      end
+      B->>Q: onHoldsReleased(space, ranges)
+      Q->>DB: extend backup valid_until to at least 2 business days after release
+      Q-->>Sari: quote_backup_acceptable - first acceptance wins atomically (B3)
+    end
+    opt deposit arrives after the lapse
+      B->>DB: try to re-insert booked ranges
+      alt dates still free
+        B->>DB: booking back to balance_due, confirmed_at set
+      else taken
+        rect rgb(216,245,216)
+          B->>DB: refundAllPaid (late deposit), notify both sides
+        end
+      end
+    end
+```
+
+**B6. Event page, registration, pass and check-in (D5)**
+
+```mermaid
+sequenceDiagram
+    box rgb(235,235,235) Users
+      actor Org as Organizer (Owner or Member)
+      actor Att as Attendee
+    end
+    box rgb(210,230,255) Spot-In
+      participant EP as event-pages.ts
+      participant DB as PostgreSQL
+      participant Jobs as jobs table
+    end
+    box rgb(255,245,205) External
+      participant Mail as Email
+    end
+
+    Org->>EP: saveEventPage(event, sessions per booked day, capacity, up to 3 questions)
+    Note over EP: needs a confirmed booking of the same org, capacity at most space max_capacity, sessions inside booked hours, ID-number questions rejected
+    Org->>EP: publishEventPage (cover required)
+    EP->>DB: event_pages.status = live, random slug, noindex
+    EP->>Jobs: event_page.close at last session start, event_page.end
+    Att->>EP: register(slug, session, name, email, 18+, pilot notice)
+    Note over EP: rate limit 10 per hour per page and IP
+    EP->>DB: BEGIN, free expired pending seats, UPDATE event_sessions SET taken = taken + 1 WHERE taken < capacity
+    EP->>DB: insert registration status = pending (unique per session and email), COMMIT
+    alt logged-in verified user with the same email
+      EP->>DB: confirmRegistration - pass with 192-bit token, number P-nnnn-nnnn
+    else new or unverified email
+      EP->>Mail: quick-attendee link (verifies email, confirms registration)
+      EP->>Jobs: registration.expire after 2 h
+      Att->>EP: click link - confirmRegistration
+    end
+    EP-->>Att: pass_issued email with link /kartu/token (QR)
+    Org->>EP: open /kartu/token from the QR, or the attendee list
+    alt viewer is a member of the organizer org
+      EP->>DB: UPDATE passes SET checked_in WHERE status = issued, check_in_log
+      Org->>EP: undoCheckIn within 5 minutes (logged)
+    else holder
+      EP-->>Att: full pass
+    else anyone else
+      EP-->>Att: first name and event title only
+    end
+    alt role = Owner
+      Org->>EP: attendee CSV export (org audit logged)
+    else role = Member
+      Note over Org,EP: export returns permission error
+    end
+```
+
+**B7. Post-event window, problem report and simulated release (D6)**
+
+```mermaid
+sequenceDiagram
+    box rgb(235,235,235) Users
+      actor Side as Organizer or venue member
+      actor Admin as Spot-In Admin
+    end
+    box rgb(210,230,255) Spot-In
+      participant LC as lifecycle.ts
+      participant L as ledger.ts
+      participant DB as PostgreSQL
+      participant Jobs as jobs table
+    end
+
+    Jobs->>LC: booking.event_start - status in_progress
+    Jobs->>LC: booking.event_end
+    LC->>DB: status = post_event_window, window end = event end + 72 h
+    LC->>Jobs: booking.release at 10:00 property time, next business day after the window
+    opt problem reported inside the window
+      Side->>LC: reportProblem(description, up to 5 photos)
+      LC->>DB: booking_problems status = open
+      LC-->>Admin: problem_reported
+    end
+    Jobs->>LC: booking.release
+    alt open problem exists
+      LC->>DB: status = on_hold
+      Admin->>LC: resolveProblem(release_as_is or adjusted amount, note)
+      LC->>DB: booking_problems resolved, then releaseJob runs if it was due
+    end
+    rect rgb(216,245,216)
+      LC->>DB: BEGIN, UPDATE bookings SET settled, settlement JSON WHERE status IN (post_event_window, on_hold)
+      LC->>L: refundAmount(adjustment) if adjusted - refunds <- held, credit note
+      LC->>L: venue_payable <- held (venue kept minus commission)
+      LC->>L: spotin_commission <- held (10% of ex-PPN amount kept)
+      LC->>L: spotin_fee <- held (organizer fee paid), audit_log, COMMIT
+    end
+    LC->>DB: settlement statement PDF (watermarked), CSV from ledger rows
+    LC-->>Side: booking_released with simulated venue payable
+```
+
+**B8. Cancellation by organizer or venue, and no-show (D7)**
+
+```mermaid
+sequenceDiagram
+    box rgb(235,235,235) Users
+      actor OOwner as Organizer Owner
+      actor VOwner as Venue Owner
+    end
+    box rgb(210,230,255) Spot-In
+      participant LC as lifecycle.ts
+      participant L as ledger.ts
+      participant EP as event-pages.ts
+      participant DB as PostgreSQL
+    end
+
+    alt organizer cancels (Owner only, booking confirmed, balance_due or fully_paid)
+      OOwner->>LC: organizerCancellationFigures - shown on screen
+      Note over LC: tier from policy_snapshot by days before first day, retained = (100% - tier) x venue total, refund = max(0, venue paid - retained), fee refunded only within 24 h of confirmation and at least 14 days out
+      OOwner->>LC: cancelByOrganizer(reason, expectedRefund)
+      alt figures changed since shown
+        LC-->>OOwner: cancel.figuresChanged
+      else same figures
+        rect rgb(216,245,216)
+          LC->>DB: BEGIN, booking cancelled_by_organizer, release dates, cancel open requests
+          LC->>L: refunds <- held (refund), credit notes
+          LC->>L: venue_payable, spotin_commission, spotin_fee <- held, COMMIT
+        end
+      end
+    else venue cancels (Owner only, also before confirmation)
+      VOwner->>LC: cancelByVenue(reason)
+      rect rgb(216,245,216)
+        LC->>DB: BEGIN, booking cancelled_by_venue, void agreement if not accepted by both
+        LC->>L: refundAllPaid - everything including the Spot-In fee, COMMIT
+      end
+    else venue records no-show (Owner, on an event day)
+      VOwner->>LC: recordNoShow - treated as organizer cancellation that day, expectedRefund check skipped
+    end
+    LC->>EP: cancelPagesForBooking - page cancelled, registrants notified
+    LC->>DB: onHoldsReleased - backup quotes on the dates become acceptable
+    alt role = Organizer Member or Venue Staff / Viewer
+      Note over OOwner,LC: booking.cancel permission is Owner only, others get a permission error
+    end
+```
+
+### 4.3 Queue and data storage for transactions
+
+All transactional state lives in **one PostgreSQL database**. There is no message broker: the "queue" is
+the `jobs` table, claimed with `FOR UPDATE SKIP LOCKED` and run when `run_at <= ` the application clock
+(`src/lib/jobs.ts:37-66`). Money exists only as **integer Rupiah rows** — no real funds move in the pilot
+(`src/adapters/payments.ts:5-11`).
+
+```mermaid
+flowchart LR
+    subgraph writers["Writers (all in the Next.js process)"]
+      act["Server actions<br/>organizer / venue / admin"]
+      hook["Webhook handler<br/>handleCallback"]
+      jobsrv["Job handlers<br/>src/server/jobs.ts"]
+    end
+
+    subgraph pg["PostgreSQL - single source of truth"]
+      cal[("calendar_entries<br/>EXCLUDE no overlap")]
+      bk[("bookings<br/>status machine")]
+      pr[("payment_requests<br/>UNIQUE booking, kind")]
+      pay[("payments<br/>UNIQUE provider_ref")]
+      wh[("payment_webhooks<br/>UNIQUE provider, event_id")]
+      rc[("receipts + receipt_counters")]
+      led[("ledger_entries<br/>append-only trigger")]
+      jq{{"jobs<br/>UNIQUE unique_key"}}
+      aud[("audit_log<br/>append-only trigger")]
+    end
+
+    act -->|"acceptQuote: booking + booking_hold + requests, one tx"| bk
+    act --> cal
+    act -->|"startPayment: pending charge"| pay
+    hook -->|"insert raw callback, dedupe"| wh
+    hook -->|"paid: payment + request + ledger + receipt, one tx"| led
+    hook --> rc
+    hook --> pr
+    act -->|"cancellation: status + refunds + ledger, one tx"| led
+    jobsrv -->|"lapse, release: guarded UPDATE + ledger, one tx"| led
+    jobsrv --> bk
+    act -->|"schedule deadlines (upsert by unique_key)"| jq
+    jq -->|"tick every 30 s or /api/cron/tick"| jobsrv
+    act --> aud
+    jobsrv --> aud
+    jobsrv -->|"failure: retry after 60 s, failed after 3 attempts"| jq
+```
+
+**Ledger accounts.** Each `ledger_entries` row moves `amount` from `credit_account` to `debit_account`
+(`src/server/ledger.ts:4-24`). Arrows below point from the credited to the debited account:
+
+```mermaid
+flowchart LR
+    paid["organizer_paid<br/>sandbox money in"]
+    held["held<br/>Spot-In holds it"]
+    vp["venue_payable<br/>simulated payout"]
+    com["spotin_commission"]
+    fee["spotin_fee"]
+    ref["refunds<br/>simulated, with credit notes"]
+
+    paid -->|"payment paid"| held
+    held -->|"release or cancellation: venue kept minus commission"| vp
+    held -->|"10% of ex-PPN amount the venue keeps"| com
+    held -->|"organizer fee kept"| fee
+    held -->|"lapse, cancellation, problem adjustment, late deposit on taken dates"| ref
+```
+
+**Booking state machine as implemented** (`src/server/bookings.ts`, `src/server/lifecycle.ts`):
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending_agreement_and_deposit: acceptQuote
+    pending_agreement_and_deposit --> confirmed: agreement by both and deposit paid
+    pending_agreement_and_deposit --> balance_due: confirmed with balance already issued
+    pending_agreement_and_deposit --> fully_paid: confirmed with full payment
+    pending_agreement_and_deposit --> lapsed: deposit_deadline job
+    pending_agreement_and_deposit --> cancelled_by_venue: venue Owner
+    lapsed --> balance_due: late deposit, dates still free
+    confirmed --> balance_due: balance_issue job
+    balance_due --> fully_paid: balance paid
+    confirmed --> in_progress: event_start job
+    balance_due --> in_progress: event_start job
+    fully_paid --> in_progress: event_start job
+    in_progress --> post_event_window: event_end job
+    post_event_window --> settled: release job, no open problem
+    post_event_window --> on_hold: release job, problem open
+    on_hold --> settled: Admin resolves, release runs
+    confirmed --> cancelled_by_organizer: organizer Owner
+    balance_due --> cancelled_by_organizer: organizer Owner
+    fully_paid --> cancelled_by_organizer: organizer Owner
+    in_progress --> cancelled_by_organizer: venue records no-show
+    confirmed --> cancelled_by_venue: venue Owner
+    balance_due --> cancelled_by_venue: venue Owner
+    fully_paid --> cancelled_by_venue: venue Owner
+    settled --> [*]
+    lapsed --> [*]
+    cancelled_by_organizer --> [*]
+    cancelled_by_venue --> [*]
+```
+
+Differences from PRD §9.2 (AGENTS.md: "if code and PRD disagree, the PRD wins"): the code goes
+`on_hold → settled` directly (PRD: `on_hold ⇄ post_event_window`); `event_end` also moves bookings that
+never reached `in_progress`; a `lapsed` booking can come back on a late deposit (PRD §12.1 describes this);
+registrations have a `pending` state the PRD machine lacks; payments never use the `created` state; and an
+`expired` payment can still become `paid` (`src/server/bookings.ts:235`). ⚠️ owner to decide whether the PRD
+or the code changes (open question 12).
+
+- **Transaction ownership** (inferred from code — ⚠️ owner to confirm; there is one deployable, so
+  "ownership" means the module that writes the rows):
+
+| Data | Owning module (writer) | Other writers |
 |---|---|---|
-| Platform | `settings`, `holiday_calendar`, `audit_log`, `jobs`, `rate_limits`, `geocode_cache`, `search_synonyms` | `audit_log` has a trigger that raises on UPDATE/DELETE (append-only). `jobs.unique_key` is unique so rescheduling replaces a job. Holidays seeded for 2026–2027 from the SKB 3 Menteri lists (FR-M24-11). |
-| Accounts (M1, M38) | `users`, `consent_records`, `pilot_invites`, `sessions`, `auth_tokens` | `users.email` unique (citext). Only one open invite per email (partial unique index). Session and auth tokens are stored as SHA-256 hashes only. **No column for NIK, NPWP, NIB, ID documents, bank or card numbers.** |
-| Files | `files` | `scan_status` ∈ clean/infected/error; `purpose` enumerates allowed uses. |
-| Organizations (M2, M3) | `organizations`, `memberships`, `org_invites`, `org_audit_log` | `memberships` unique on `(user_id, org_kind)`: at most one venue operator and one organizer org per user (§4.2). A CHECK ties roles to org kind (venue: owner/staff/viewer; organizer: owner/member). `org_audit_log` is append-only. `approval_threshold > 0` or null. |
-| Listings (M4, M5) | `properties`, `spaces`, `rate_cards`, `rate_seasons`, `add_ons`, `tax_settings` | `properties.operator_id` **unique** (one property per operator). `properties.geo` is `geography(Point, 4326)` with a GiST index. `spaces.max_capacity` is a generated column. `rate_cards.from_price` NOT NULL (FR-M5-06). `tax_settings.service_charge_bps` 0–10000. |
-| Calendar (M6) | `calendar_entries` | See §4.3. |
-| Search (M7, M8) | `spaces.search_doc` (trigger-maintained), `spaces.search_tsv` (generated), `shortlists`, `shortlist_items`, `share_links` | GIN trigram index on `search_doc`, GIN index on `search_tsv`; `pg_trgm.word_similarity_threshold = 0.5` set per database. |
-| Enquiries (M9) | `events`, `event_files`, `enquiries` | Partial unique index: one **open** enquiry per (event, space). `decline_reason` is an enumerated CHECK. |
-| Messaging (M10) | `threads`, `messages`, `thread_reads`, `saved_replies` | `messages.body` keeps the original (Admin only); `display_body` is masked until confirmation (FR-M10-03). Soft delete via `deleted_at`. |
-| Notifications, reports | `notifications`, `email_outbox`, `reports` | |
+| `calendar_entries` | `calendar.ts` (blocks, tentative holds) | `bookings.ts` (booking hold, booked, lapse), `lifecycle.ts` (cancellation release) |
+| `quotes` | `quotes.ts` | `bookings.ts` (accepted) |
+| `bookings` | `bookings.ts` (create → confirmed, lapse, balance) | `lifecycle.ts` (in_progress → settled, cancellations, at-risk) |
+| `payment_requests`, `payments`, `payment_webhooks`, `receipts` | `bookings.ts` | `lifecycle.ts` (refunds, cancellation) |
+| `ledger_entries` | `ledger.ts#post` | called only from `bookings.ts` and `lifecycle.ts` |
+| `event_sessions.taken`, `registrations`, `passes` | `event-pages.ts` | — |
+| `jobs` | `lib/jobs.ts` | every module schedules/cancels by `unique_key` prefix |
 
-**Build 2 (in progress, `004_quotes_bookings_payments.sql` on `build-2`):**
+- **Upstream systems with access:** only the Next.js process (one DB role from `DATABASE_URL`) reads or
+  writes these tables. Views over the data: organizer and venue members of the booking see its workspace,
+  receipts, statement and `reconcile()` result (`src/server/bookings.ts:463-486`); the Admin sees the sandbox
+  ledger with reconciliation per booking (`src/app/admin/buku-besar/page.tsx`). No reporting replica, export
+  job or BI tool exists in the code. ⚠️ Who has direct production DB access (FR-M38-06 "named team members,
+  logged") is not in the repo.
+- **Data movement:** no data leaves PostgreSQL except generated PDFs (to file storage), emails (to the SMTP
+  provider) and user downloads. The payment provider only receives reference, amount, method and expiry.
+- **Failure & recovery:**
 
-| Table | Purpose | Key constraints |
-|---|---|---|
-| `quotes` | Versioned quotes (M12) | `unique (enquiry_id, version)`; status CHECK (§5.2); `lines`, `totals`, `pricing_snapshot`, `payment_schedule`, `policy_snapshot` are JSON snapshots taken at creation so later rate-card or admin-setting changes never change a quote (FR-M4-10, FR-M24-03). `validity_days` 1–60. |
-| `quote_templates` | Saved line items per space (FR-M12-04) | Table exists; no UI yet. |
-| `bookings` | One per accepted quote | `quote_id` unique; `reference` unique (`BK-0001`…); status CHECK with all §9.2 states; deadlines `deposit_due_at`, `balance_due_at`, `balance_request_at`; `event_start_at`/`event_end_at`; Build 3 columns (`post_event_window_ends_at`, `release_scheduled_at`, `at_risk`) already present. |
-| `agreements` | Pilot agreement (M13) | `booking_id` unique; `sha256` of the stored PDF; `acceptances` JSON array of `{side, userId, typedName, at, ip}`; `attempts`/`last_error` for generation retries. |
-| `payment_requests` | What is owed and when | `unique (booking_id, kind)` with kind ∈ deposit/balance/full; `amount = venue_part + fee_part`; `amount > 0`. |
-| `payments` | Sandbox charges | `provider_ref` unique; `method` ∈ test_va/test_qris/test_ewallet/test_card only; `refunded_amount`. |
-| `payment_webhooks` | Raw callbacks | `unique (provider, event_id)` — the idempotency key; `signature_ok` recorded. |
-| `receipts`, `receipt_counters` | Pilot receipts and credit notes (M15) | `number` unique; `kind` ∈ receipt/credit_note; credit notes point to the original with `refers_to` (never delete). Counters are per issuer and also generate booking references. |
-| `ledger_entries` | Double-entry sandbox ledger (M16) | `amount > 0`; `debit_account <> credit_account`; append-only trigger. |
-
-Build 2 also adds foreign keys from `threads.booking_id` and `calendar_entries.booking_id` to `bookings`, and widens `files.purpose` with `generated_pdf`, `compliance_document`, `problem_photo` and `event_cover` (the last three are for Build 3).
-
-**Build 3 (planned)** will add tables for the PRD §9.1 entities not yet present: `ComplianceItem`, `Cancellation`, `Settlement`, `ProblemReport`, `EventPage`, `Session` (event session), `RegistrationQuestion`, `Registration`, `Pass`.
-
-### 4.3 Availability: the `calendar_no_overlap` constraint
-
-```sql
-create table calendar_entries (
-  id uuid primary key default gen_random_uuid(),
-  space_id uuid not null references spaces (id) on delete cascade,
-  during tstzrange not null check (not isempty(during)),
-  kind text not null check (kind in ('block', 'tentative_hold', 'booking_hold', 'booked')),
-  enquiry_id uuid, booking_id uuid, series_id uuid, reason text,
-  expires_at timestamptz, released_at timestamptz, release_reason text,
-  created_by uuid references users (id) on delete set null,
-  created_at timestamptz not null,
-  constraint calendar_no_overlap exclude using gist (space_id with =, during with &&) where (released_at is null)
-);
-```
-
-This is the core of FR-M6-07 and FR-M12-11:
-
-- **One rule for all kinds.** No two *active* (not released) entries on the same space may overlap, whatever their kind. Blocks, tentative holds, booking holds and bookings all compete for the same time. `btree_gist` lets `space_id with =` sit in the same GiST constraint as the range.
-- **Atomic by construction.** Placing a hold, accepting a quote and a late deposit re-insert all run in a transaction that inserts calendar rows. If another transaction committed an overlapping row first, PostgreSQL raises `23P01` (exclusion violation). `isOverlapError()` turns this into a friendly message ("Tanggal ini baru saja diambil", "calendar.holdConflict"). Tests fire two acceptances at once and assert exactly one booking hold (AC-M6-2) and two holds at once (FR-M6-07).
-- **Release, never delete.** Releasing an entry sets `released_at` and a `release_reason` (`expired`, `released`, `converted_to_booking_hold`, `lapsed`); history stays.
-- **Ranges.** `rangesForDays()` turns event days into ranges: whole local days (00:00–24:00 in the property time zone) for day and half-day spaces, exact hours for hourly spaces; an end before the start means the next day (§12.1).
-- **Lazy expiry.** `releaseExpiredHolds()` runs before every conflict check, so an expired tentative hold never blocks new work even if its job has not run yet.
-- **Buffer time** (FR-M6-08) is not part of the constraint; `bufferConflict()` checks neighbouring entries before a hold or quote.
-- **What organizers see.** `publicAvailability()` collapses states to Available / Unavailable / Limited (holds) (FR-M6-02).
-
-### 4.4 Search
-
-Search (FR-M7-01…13) is one SQL query in `src/server/search.ts`:
-
-- Structured filters (type, city/area, capacity, power, permitted activities, verified only, budget).
-- **Availability in the same query**: a `not exists` anti-join on active `calendar_entries` overlapping the requested dates, so a booked space is never shown as available (FR-M7-12). Holds are excluded unless "show limited availability" is on.
-- **Distance** with PostGIS `ST_Distance` on `properties.geo` (FR-M7-03, "near me" FR-M7-13).
-- **Keywords**: each word expanded through `search_synonyms` ("jaksel" → "jakarta selatan", "aula" → "hall"), then matched with trigram word similarity (`<%`) or full-text (`@@ plainto_tsquery('simple', …)`) on the unaccented `search_doc` (FR-M7-10).
-- Target: p95 ≤ 500 ms on 5,000 spaces / 50,000 calendar entries (PRD §8); `npm run db:seed:perf && npm run perf:search` measures it.
+| Failure | What happens | Recovery | Evidence |
+|---|---|---|---|
+| Crash inside a money transaction (accept, payment, lapse, cancel, release) | PostgreSQL rolls back the whole transaction | Re-run the action or the job; guarded `UPDATE … WHERE status …` makes payment, lapse and release safe to repeat | `bookings.ts:54-86, 234-242, 342-352`, `lifecycle.ts:257-268` |
+| Crash after the transaction, before notifications / PDF | State is correct, a notification or PDF is missing | Agreement PDF retried by job (3 attempts, then Admin alert); receipt and statement PDFs are only logged ⚠️ | `bookings.ts:114-133, 245-251`, `lifecycle.ts:270-276` |
+| Job handler throws | Job set back to `pending`, retried after 60 s; `failed` after 3 attempts | ⚠️ No alert or dashboard for `failed` jobs | `lib/jobs.ts:56-62` |
+| Process dies while a job is `running` | Row stays `running` forever — never retried | ⚠️ No reaper; a missed `booking.deposit_deadline` or `booking.release` would never fire | `lib/jobs.ts:43-55` |
+| Webhook stored but processing throws | Raw row kept with `processed_at` null; a provider retry is answered `duplicate` and not processed | ⚠️ No re-processing of unprocessed webhooks | `bookings.ts:212-229` |
+| SMTP failure | `email_outbox.status = failed` | ⚠️ No resend; in-app notification still exists | `adapters/email.ts:27-33` |
+| Database loss | — | ⚠️ PRD §8 requires a daily backup kept 7 days and one tested restore; not in the repo (depends on Q21) | — |
+| Reconciliation mismatch | Shown on the booking workspace and the Admin ledger page | Manual; ⚠️ PRD §8 alert on reconciliation failure not implemented | `ledger.ts:41-61` |
 
 ---
 
-## 5. State machines
+## 5. Data model
+
+Conventions: UUID primary keys, `timestamptz` instants, integer Rupiah, append-only ledger and audit tables,
+hand-written SQL migrations `db/migrations/001`–`008` applied by `scripts/migrate.ts`. Since v1.3 every
+property's `timezone` is `Asia/Jakarta` and `city`/`area` hold canonical DKI city and kecamatan names (§9).
+
+### 5.0 Tables added after November
+
+| Migration | Change | Purpose |
+|---|---|---|
+| `006_review_fixes.sql` | Fixes from the architecture review (concurrency and money safety) | §17 |
+| `007_catalog.sql` | `catalog_venues` (slug, name, region, category, area, max pax, power, loading dock, facilities, hours, transit, `budget_level` 1–4, budget note, contacts, source URL, `floorplan_path`) + region and trigram indexes | M40 catalog (§10.1) |
+| `008_discovery_and_photos.sql` | `catalog_venues.photo_url/photo_credit/photo_page`; `event_pages.listed boolean default false`; `spaces.demo_photo_url` | Catalog photos, Jelajah acara opt-in, illustrative photos |
+
+The detailed per-table schema below comes from the November review (migrations 001–005) and is still
+accurate for those tables, except: `properties.timezone` is now always `Asia/Jakarta`, and receipt numbers
+are `INV-…`/`CN-…`.
+
+### Schema overview
+
+57 tables in five migrations: `001_core.sql` (Build 1, 37 tables), `002_reference_data.sql` (holiday
+calendar 2026–2027 from the SKB 3 Menteri lists, search synonyms), `003_search_doc.sql` (search text +
+triggers + indexes), `004_quotes_bookings_payments.sql` (Build 2, 10 tables) and
+`005_event_and_after.sql` (Build 3, 10 tables + booking columns). Conventions:
+
+- Keys are random UUIDs (`gen_random_uuid()`); append-only logs use `bigserial`.
+- Money is `bigint` integer Rupiah; rates are basis points (`*_bps`). Arithmetic is half-up per line
+  (`src/lib/money.ts`).
+- Timestamps are `timestamptz` written from the **application clock**, except the `default now()` columns
+  of `settings`, `jobs.created_at` and `geocode_cache`.
+- Database-enforced invariants: `calendar_no_overlap` EXCLUDE constraint (`001_core.sql:361`), append-only
+  triggers on `audit_log`, `org_audit_log` and `ledger_entries`, `check (taken <= capacity)` on
+  `event_sessions`, partial unique indexes for one open enquiry per (event, space), one open invite per
+  email and one active registration per (session, email).
+- Field descriptions below are inferred from code and comments — ⚠️ owner to confirm. Ownership per table
+  group is the module named in each group.
+
+**Identity, organizations and listings**
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : has
+    USERS ||--o{ CONSENT_RECORDS : gives
+    USERS ||--o{ AUTH_TOKENS : receives
+    USERS ||--o{ MEMBERSHIPS : holds
+    ORGANIZATIONS ||--o{ MEMBERSHIPS : has
+    ORGANIZATIONS ||--o{ ORG_INVITES : sends
+    ORGANIZATIONS ||--o{ ORG_AUDIT_LOG : logs
+    ORGANIZATIONS ||--o| PROPERTIES : "operates (one)"
+    ORGANIZATIONS ||--o| TAX_SETTINGS : has
+    PROPERTIES ||--o{ SPACES : contains
+    PROPERTIES ||--o{ ADD_ONS : offers
+    SPACES ||--o| RATE_CARDS : "priced by"
+    SPACES ||--o{ RATE_SEASONS : "season prices"
+    SPACES ||--o{ CALENDAR_ENTRIES : "blocks and holds"
+    SPACES ||--o{ QUOTE_TEMPLATES : has
+    ORGANIZATIONS ||--o{ SHORTLISTS : keeps
+    SHORTLISTS ||--o{ SHORTLIST_ITEMS : lists
+    SPACES ||--o{ SHORTLIST_ITEMS : "listed in"
+    SHORTLISTS ||--o{ SHARE_LINKS : "shared by"
+    USERS {
+        uuid id PK
+        citext email UK
+        text password_hash
+        boolean is_admin
+    }
+    ORGANIZATIONS {
+        uuid id PK
+        text kind
+        text verification_status
+        bigint approval_threshold
+    }
+    MEMBERSHIPS {
+        uuid user_id PK
+        uuid org_id PK
+        text role
+    }
+    PROPERTIES {
+        uuid id PK
+        uuid operator_id FK
+        geography geo
+        text timezone
+    }
+    SPACES {
+        uuid id PK
+        uuid property_id FK
+        text status
+        text cancellation_policy
+    }
+    CALENDAR_ENTRIES {
+        uuid id PK
+        uuid space_id FK
+        tstzrange during
+        text kind
+        timestamptz released_at
+    }
+```
+
+**Enquiries, quotes, bookings and money**
+
+```mermaid
+erDiagram
+    ORGANIZATIONS ||--o{ EVENTS : organizes
+    EVENTS ||--o{ EVENT_FILES : attaches
+    EVENTS ||--o{ ENQUIRIES : "sent as"
+    SPACES ||--o{ ENQUIRIES : receives
+    ENQUIRIES ||--|| THREADS : "discussed in"
+    THREADS ||--o{ MESSAGES : contains
+    THREADS ||--o{ THREAD_READS : "read by"
+    ENQUIRIES ||--o{ QUOTES : "versions"
+    QUOTES ||--o| BOOKINGS : "accepted as"
+    BOOKINGS ||--|| AGREEMENTS : has
+    BOOKINGS ||--o{ PAYMENT_REQUESTS : "deposit, balance or full"
+    PAYMENT_REQUESTS ||--o{ PAYMENTS : "paid by"
+    PAYMENTS ||--o{ RECEIPTS : "receipt and credit notes"
+    BOOKINGS ||--o{ LEDGER_ENTRIES : "money moves"
+    BOOKINGS ||--o{ CALENDAR_ENTRIES : "booking hold or booked"
+    BOOKINGS ||--o{ BOOKING_DOCUMENTS : checklist
+    BOOKING_DOCUMENTS ||--o{ BOOKING_DOCUMENT_VERSIONS : uploads
+    BOOKINGS ||--o{ BOOKING_PROBLEMS : "reported"
+    BOOKINGS {
+        uuid id PK
+        text reference UK
+        uuid quote_id FK
+        text status
+        timestamptz deposit_due_at
+        jsonb settlement
+    }
+    QUOTES {
+        uuid id PK
+        uuid enquiry_id FK
+        int version
+        text status
+        jsonb totals
+        jsonb pricing_snapshot
+    }
+    PAYMENT_REQUESTS {
+        uuid id PK
+        uuid booking_id FK
+        text kind
+        bigint amount
+    }
+    PAYMENTS {
+        uuid id PK
+        uuid request_id FK
+        text provider_ref UK
+        text status
+        bigint refunded_amount
+    }
+    LEDGER_ENTRIES {
+        bigint id PK
+        uuid booking_id FK
+        text debit_account
+        text credit_account
+        bigint amount
+    }
+    PAYMENT_WEBHOOKS {
+        bigint id PK
+        text provider
+        text event_id
+        boolean signature_ok
+    }
+```
+
+**Event pages, registration and passes**
+
+```mermaid
+erDiagram
+    EVENTS ||--o| EVENT_PAGES : "promoted by"
+    BOOKINGS ||--o{ EVENT_PAGES : "basis for"
+    EVENT_PAGES ||--o{ EVENT_SESSIONS : "one per booked day"
+    EVENT_PAGES ||--o| PASS_COUNTERS : numbers
+    EVENT_SESSIONS ||--o{ REGISTRATIONS : takes
+    USERS ||--o{ REGISTRATIONS : registers
+    REGISTRATIONS ||--o| PASSES : issues
+    PASSES ||--o{ CHECK_IN_LOG : logs
+    EVENT_PAGES {
+        uuid id PK
+        uuid event_id FK
+        uuid booking_id FK
+        text slug UK
+        text status
+    }
+    EVENT_SESSIONS {
+        uuid id PK
+        uuid page_id FK
+        int capacity
+        int taken
+    }
+    REGISTRATIONS {
+        uuid id PK
+        uuid session_id FK
+        citext email
+        text status
+    }
+    PASSES {
+        uuid id PK
+        uuid registration_id FK
+        text token UK
+        text status
+    }
+```
+
+Tables with no FK relationships drawn: `settings`, `holiday_calendar`, `audit_log`, `jobs`, `rate_limits`,
+`geocode_cache`, `search_synonyms`, `pilot_invites`, `files`, `saved_replies`, `reports`, `notifications`,
+`email_outbox`, `receipt_counters`, `contact_messages` (several reference `users` or `organizations`; see
+the field tables).
+
+### Platform and operations tables
+
+Settings, holiday calendar, audit, job queue, rate limiting and caches (`001_core.sql`, `002_reference_data.sql`). Owned by the platform core (`src/lib`).
+
+**Table: `settings`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `key` | text | no | PK | Setting name (see `src/lib/settings.ts` DEFAULT_SETTINGS; also `demo_clock_offset_ms`) |
+| `value` | jsonb | no | — | JSON value; overrides the code default |
+| `changed_by` | uuid | yes | — | Admin who last changed it (no FK) |
+| `changed_at` | timestamptz | no | — | Last change time (database clock) |
+
+**Table: `holiday_calendar`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `date` | date | no | PK | Holiday date (Indonesia, SKB 3 Menteri list; Admin-editable) |
+| `name` | text | no | — | Holiday name |
+| `kind` | text | no | — | National holiday or cuti bersama; both are non-business days. One of: national, cuti_bersama |
+| `year` | int | generated | — | Derived year, for the Admin listing |
+
+**Table: `audit_log`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | bigserial | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `scope` | text | no | — | Who acted: admin, system (jobs) or user. One of: admin, system, user |
+| `actor_id` | uuid | yes | — | Acting user (null for system); no FK so rows survive deletion |
+| `action` | text | no | — | Event name, e.g. `booking.confirmed`, `quote.accepted` |
+| `entity` | text | no | — | Entity type, e.g. booking, event_page, user |
+| `entity_id` | text | yes | — | Entity id as text |
+| `before` | jsonb | yes | — | State before the change (JSON) |
+| `after` | jsonb | yes | — | State or figures after the change (JSON) |
+| `ip` | text | yes | — | Client IP when known |
+| `at` | timestamptz | no | — | Application-clock time of the event. Table is append-only (trigger) |
+
+**Table: `jobs`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | bigserial | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `kind` | text | no | — | Handler name, e.g. `booking.deposit_deadline`, `booking.release` (`src/server/jobs.ts`) |
+| `run_at` | timestamptz | no | — | Due time on the application clock |
+| `payload` | jsonb | no | — | Handler arguments (ids) |
+| `unique_key` | text | yes | UNIQUE | Idempotent scheduling key, e.g. `booking:<id>:release`; re-scheduling upserts |
+| `status` | text | no | — | Lifecycle of the job row. One of: pending, running, done, failed, cancelled |
+| `attempts` | int | no | — | Number of claims; after 3 failures the job is `failed` |
+| `last_error` | text | yes | — | Last handler error text |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `done_at` | timestamptz | yes | — | When the handler finished |
+
+**Table: `rate_limits`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `key` | text | no | PK | Limiter key, e.g. `register:<page>:<ip>`, `enquiry-send:<user>` |
+| `window_start` | timestamptz | no | PK | Start of the fixed window |
+| `count` | int | no | — | Hits in the window |
+
+**Table: `geocode_cache`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `query` | text | no | PK | Normalised address query |
+| `lat` | double precision | yes | — | Latitude (null = no result, cached) |
+| `lon` | double precision | yes | — | Longitude |
+| `display_name` | text | yes | — | Nominatim display name |
+| `fetched_at` | timestamptz | no | — | When Nominatim was called |
+
+**Table: `search_synonyms`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `term` | text | no | PK | Search term, e.g. `jaksel` |
+| `expansion` | text | no | — | Expansion, e.g. `jakarta selatan` |
+
+### Identity, consent and sessions (M1, M38)
+
+Owned by `src/server/accounts.ts` and `src/server/admin.ts` (pilot invites). No column exists for ID documents, NIK, NPWP, NIB, bank or card numbers (FR-M38-04).
+
+**Table: `users`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `name` | text | no | — | Full name; also the name typed to accept the agreement |
+| `email` | citext | no | UNIQUE | Login identity, case-insensitive, unique |
+| `email_verified_at` | timestamptz | yes | — | Set by the verification link, magic link or Google; required for enquiry, quote, accept, pay, register |
+| `password_hash` | text | yes | — | argon2 hash; null for magic-link/Google-only users |
+| `google_sub` | text | yes | UNIQUE | Google account subject id |
+| `phone` | text | yes | — | Optional, unverified; shown to the other party only after confirmation |
+| `photo_file_id` | uuid | yes | — | Avatar file (no FK) |
+| `totp_secret` | text | yes | — | TOTP secret for 2FA (stored as given; ⚠️ not encrypted at rest) |
+| `totp_enabled_at` | timestamptz | yes | — | 2FA enrolled (required for Admin pages) |
+| `is_admin` | boolean | no | — | Spot-In Admin flag (set at sign-up when the email is in `ADMIN_EMAILS`) |
+| `is_18_plus_confirmed` | boolean | no | — | 18+ self-confirmation at sign-up/registration |
+| `intents` | text[] | no | — | `find` and/or `list` chosen after sign-up |
+| `intent_chosen_at` | timestamptz | yes | — | When the intent was chosen |
+| `is_quick_attendee` | boolean | no | — | Account created by an event registration |
+| `notification_prefs` | jsonb | no | — | Optional-email preferences |
+| `email_bounced_at` | timestamptz | yes | — | Last bounce recorded (FR-M21-07) |
+| `status` | text | no | — | Account state. One of: active, suspended, deleted |
+| `suspended_reason` | text | yes | — | Admin reason |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `last_active_at` | timestamptz | yes | — | Last session activity |
+| `deletion_requested_at` | timestamptz | yes | — | Self-service deletion requested |
+| `deleted_at` | timestamptz | yes | — | Anonymised |
+
+**Table: `consent_records`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | bigserial | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `user_id` | uuid | no | FK→users | Consenting user |
+| `document` | text | no | — | Which document was accepted. One of: terms, privacy, pilot_notice |
+| `version` | text | no | — | Document version (settings `*_version`) |
+| `accepted_at` | timestamptz | no | — | Acceptance time |
+| `ip` | text | yes | — | Client IP |
+
+**Table: `pilot_invites`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `email` | citext | no | — | Invited email (one open invite per email) |
+| `invited_by` | uuid | yes | FK→users | Admin |
+| `role_hint` | text | no | — | Which side the person is expected to use. One of: venue, organizer, both |
+| `status` | text | no | — | Invite state. One of: pending, accepted, revoked |
+| `expires_at` | timestamptz | no | — | Expiry |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `accepted_at` | timestamptz | yes | — | Sign-up time |
+
+**Table: `sessions`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `token_hash` | text | no | UNIQUE | SHA-256 of the cookie token (`spotin_session`) |
+| `user_id` | uuid | no | FK→users | Owner of the session |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `last_seen_at` | timestamptz | no | — | Refreshed at most once a minute; idle sessions beyond `session_idle_days` are revoked |
+| `user_agent` | text | yes | — | Browser user agent |
+| `ip` | text | yes | — | Client IP |
+| `two_factor_passed` | boolean | no | — | TOTP passed in this session (Admin pages require it) |
+| `context` | text | yes | — | Current side (venue/organizer) for users in both. One of: venue, organizer |
+| `revoked_at` | timestamptz | yes | — | Logout, revoke, password reset or idle |
+
+**Table: `auth_tokens`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `purpose` | text | no | — | What the one-time token is for. One of: verify_email, magic_link, password_reset, pilot_invite, org_invite |
+| `token_hash` | text | no | UNIQUE | SHA-256 of the emailed token |
+| `user_id` | uuid | yes | FK→users | Target user when known |
+| `email` | citext | yes | — | Target email (invites) |
+| `data` | jsonb | no | — | Context, e.g. `{registrationId, redirect}` |
+| `expires_at` | timestamptz | no | — | Expiry |
+| `used_at` | timestamptz | yes | — | Single use |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `files`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `storage_key` | text | no | UNIQUE | Object key in local/S3 storage (`<purpose>/<xx>/<uuid>`) |
+| `filename` | text | no | — | Sanitised original name |
+| `mime` | text | no | — | Sniffed type; images are re-encoded to WebP |
+| `size_bytes` | int | no | — | Stored size |
+| `purpose` | text | no | — | Upload purpose; drives size/type rules. One of: space_photo, property_photo, logo, avatar, proposal, message_attachment |
+| `scan_status` | text | no | — | Virus-scan result; only `clean` files are stored and served. One of: clean, infected, error |
+| `uploaded_by` | uuid | yes | FK→users | Uploader |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+### Organizations and roles (M2, M3)
+
+Owned by `src/server/orgs.ts`; verification fields written by `src/server/admin.ts`.
+
+**Table: `organizations`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `kind` | text | no | — | Venue operator or organizer organization. One of: venue_operator, organizer |
+| `display_name` | text | no | — | Public name |
+| `legal_name` | text | yes | — | Free text only (no NPWP/NIB) |
+| `logo_file_id` | uuid | yes | FK→files | Logo |
+| `city` | text | yes | — | City |
+| `contact_email` | citext | yes | — | Contact email |
+| `contact_phone` | text | yes | — | Contact phone |
+| `is_individual` | boolean | no | — | Operator is a person, not a company |
+| `verification_status` | text | no | — | Manual "Verified by Spot-In" state |
+| `verification_submitted_at` | timestamptz | yes | — | Submitted for verification |
+| `verified_by_spotin_at` | timestamptz | yes | — | When the Admin verified |
+| `verification_method` | text | yes | — | call / chat / meeting |
+| `verification_note` | text | yes | — | Admin note |
+| `verification_reason` | text | yes | — | Rejection reason |
+| `approval_threshold` | bigint | yes | — | Rupiah; Staff quotes at or above it need Owner approval |
+| `status` | text | no | — | Suspension state. One of: active, suspended |
+| `suspended_reason` | text | yes | — | Admin reason |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `memberships`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `user_id` | uuid | no | PK, FK→users | Member |
+| `org_id` | uuid | no | PK, FK→organizations | Organization |
+| `org_kind` | text | no | — | Copy of the org kind; UNIQUE(user_id, org_kind) = at most one venue and one organizer org per user. One of: venue_operator, organizer |
+| `role` | text | no | — | Venue: owner/staff/viewer; organizer: owner/member (checked) |
+| `created_at` | timestamptz | no | — | Joined |
+
+**Table: `org_invites`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `org_id` | uuid | no | FK→organizations | Inviting organization |
+| `email` | citext | no | — | Invitee |
+| `role` | text | no | — | Role on acceptance |
+| `token_hash` | text | no | UNIQUE | SHA-256 of the emailed token |
+| `invited_by` | uuid | yes | FK→users | Inviting Owner |
+| `expires_at` | timestamptz | no | — | 7-day expiry |
+| `accepted_at` | timestamptz | yes | — | Accepted |
+| `revoked_at` | timestamptz | yes | — | Revoked |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `org_audit_log`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | bigserial | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `org_id` | uuid | no | FK→organizations | Organization |
+| `actor_id` | uuid | yes | — | Acting user |
+| `action` | text | no | — | Membership, role, threshold changes, attendee exports |
+| `details` | jsonb | no | — | Details (JSON) |
+| `at` | timestamptz | no | — | Time. Append-only (trigger) |
+
+### Listings, pricing and calendar (M4–M6)
+
+Owned by `src/server/listings.ts` and `src/server/calendar.ts`; the calendar is also written by quotes/bookings/lifecycle when holds convert, lapse or are cancelled.
+
+**Table: `properties`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `operator_id` | uuid | no | FK→organizations, UNIQUE | Venue operator; UNIQUE = one property per operator |
+| `name` | text | no | — | Property name |
+| `type` | text | no | — | Property type. One of: mall, hall, convention_centre, outdoor_site, other |
+| `address_text` | text | no | — | Typed address |
+| `city` | text | no | — | City (search filter) |
+| `area` | text | yes | — | Area/district |
+| `geo` | geography(Point, 4326) | yes | — | Map pin (PostGIS point); required to submit; GiST-indexed for distance |
+| `timezone` | text | no | — | All deadlines are computed in it. Since v1.3 always `Asia/Jakarta` (WIB); the CHECK still allows Asia/Makassar and Asia/Jayapura |
+| `operating_hours` | jsonb | no | — | Per weekday open/close |
+| `parking_notes` | text | yes | — | Free text |
+| `loading_notes` | text | yes | — | Free text |
+| `house_rules` | text | yes | — | Free text |
+| `photos` | jsonb | no | — | `[{fileId, caption}]` |
+| `required_docs` | jsonb | no | — | Checklist template copied to each confirmed booking |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `updated_at` | timestamptz | no | — | Last change (application clock) |
+
+**Table: `spaces`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `property_id` | uuid | no | FK→properties | Parent property |
+| `name` | text | no | — | Space name |
+| `type` | text | no | — | Space type. One of: atrium, booth, popup_unit, event_hall, function_room, outdoor_area, other |
+| `level_text` | text | yes | — | Floor/level |
+| `area_m2` | numeric(10, 2) | yes | — | Area |
+| `ceiling_height_m` | numeric(6, 2) | yes | — | Ceiling height |
+| `capacities` | jsonb | no | — | Capacity per layout |
+| `max_capacity` | int | generated | — | Derived max of layouts; caps event-page session capacity |
+| `power_kva` | int | yes | — | Available power |
+| `environment` | text | no | — | Indoor/outdoor/covered. One of: indoor, outdoor, covered |
+| `wifi` | boolean | no | — | Wi-Fi available |
+| `accessibility_notes` | text | yes | — | Free text |
+| `permitted_activities` | text[] | no | — | Allowed activities |
+| `prohibited_categories` | text | yes | — | Free text |
+| `min_days` | int | no | — | Minimum booking days |
+| `max_days` | int | yes | — | Maximum booking days |
+| `media` | jsonb | no | — | Up to 15 photos |
+| `video_url` | text | yes | — | Video link |
+| `enquiry_questions` | jsonb | no | — | Up to 5 questions for organizers |
+| `cancellation_policy` | text | no | — | Policy copied into each quote. One of: flexible, moderate, strict |
+| `buffer_hours` | int | no | — | Gap required between bookings |
+| `status` | text | no | — | Listing review state (Admin approves `in_review`). One of: draft, in_review, published, unpublished, suspended |
+| `review_reason` | text | yes | — | Admin rejection reason |
+| `submitted_at` | timestamptz | yes | — | Submitted for review |
+| `published_at` | timestamptz | yes | — | Published |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `updated_at` | timestamptz | no | — | Last change (application clock) |
+| `search_doc` | text | no | — | Unaccented lower-case search text maintained by triggers (003) |
+| `search_tsv` | tsvector | generated | — | Full-text vector of `search_doc` |
+
+**Table: `rate_cards`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `space_id` | uuid | no | PK, FK→spaces | Space (one rate card per space) |
+| `unit` | text | no | — | Pricing unit. One of: hour, half_day, day |
+| `weekday_price` | bigint | no | — | Integer Rupiah |
+| `weekend_price` | bigint | yes | — | Integer Rupiah |
+| `min_units` | int | no | — | Minimum units |
+| `min_spend` | bigint | yes | — | Minimum spend (Rupiah) |
+| `show_full_rate_card` | boolean | no | — | Show full card publicly or only the from-price |
+| `from_price` | bigint | no | — | Headline "from" price (always required) |
+
+**Table: `rate_seasons`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `space_id` | uuid | no | FK→spaces | Space |
+| `name` | text | no | — | Season name |
+| `start_date` | date | no | — | First day |
+| `end_date` | date | no | — | Last day |
+| `price` | bigint | no | — | Seasonal price (Rupiah) |
+
+**Table: `add_ons`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `property_id` | uuid | no | FK→properties | Property |
+| `name` | text | no | — | Add-on name |
+| `unit` | text | no | — | Charging unit. One of: per_day, per_kva_day, per_person, per_item |
+| `price` | bigint | no | — | Integer Rupiah |
+| `taxable` | boolean | no | — | Subject to PPN |
+| `mandatory` | boolean | no | — | Prefilled into every quote |
+
+**Table: `tax_settings`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `operator_id` | uuid | no | PK, FK→organizations | Venue operator |
+| `is_pkp` | boolean | no | — | Venue charges PPN |
+| `service_charge_bps` | int | no | — | Service charge in basis points |
+
+**Table: `calendar_entries`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `space_id` | uuid | no | FK→spaces | Space |
+| `during` | tstzrange | no | — | Time range; EXCLUDE constraint `calendar_no_overlap` forbids overlapping active entries per space |
+| `kind` | text | no | — | Block, tentative hold, booking hold or booked. One of: block, tentative_hold, booking_hold, booked |
+| `enquiry_id` | uuid | yes | — | Enquiry that placed a hold (no FK) |
+| `booking_id` | uuid | yes | FK→bookings | Booking (FK added in 004) |
+| `series_id` | uuid | yes | — | Weekly recurring block series |
+| `reason` | text | yes | — | Private venue note |
+| `expires_at` | timestamptz | yes | — | Hold expiry (tentative hold, booking hold = deposit deadline) |
+| `released_at` | timestamptz | yes | — | Set when released; releases the slot for the constraint |
+| `release_reason` | text | yes | — | expired, released, converted_to_booking_hold, lapsed, cancelled … |
+| `created_by` | uuid | yes | FK→users | Actor |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+### Search, shortlists, events, enquiries and messaging (M7–M10)
+
+Owned by `src/server/search.ts`, `src/server/enquiries.ts` and `src/server/messaging.ts`.
+
+**Table: `shortlists`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `org_id` | uuid | no | FK→organizations | Organizer org |
+| `name` | text | no | — | Name |
+| `created_by` | uuid | yes | FK→users | Creator |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `shortlist_items`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `shortlist_id` | uuid | no | PK, FK→shortlists | Shortlist |
+| `space_id` | uuid | no | PK, FK→spaces | Space |
+| `note` | text | yes | — | Organizer note |
+| `added_at` | timestamptz | no | — | Added |
+
+**Table: `share_links`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `shortlist_id` | uuid | no | FK→shortlists | Shortlist |
+| `token` | text | no | UNIQUE | Random view-only token (`/s/<token>`) |
+| `created_by` | uuid | yes | FK→users | Creator |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `revoked_at` | timestamptz | yes | — | Revoked |
+
+**Table: `events`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `organizer_org_id` | uuid | no | FK→organizations | Organizer org |
+| `name` | text | no | — | Event name |
+| `type` | text | no | — | Event type |
+| `brand` | text | yes | — | Brand |
+| `category` | text | no | — | Category |
+| `description` | text | yes | — | Description |
+| `expected_attendance` | int | no | — | Expected attendance |
+| `days` | jsonb | no | — | Requested days with local start/end times |
+| `budget_min` | bigint | yes | — | Budget (Rupiah) |
+| `budget_max` | bigint | yes | — | Budget (Rupiah) |
+| `required_facilities` | text[] | no | — | Facilities |
+| `created_by` | uuid | yes | FK→users | Creator |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `updated_at` | timestamptz | no | — | Last change (application clock) |
+
+**Table: `event_files`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `event_id` | uuid | no | PK, FK→events | Event |
+| `file_id` | uuid | no | PK, FK→files | Proposal file |
+
+**Table: `enquiries`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `event_id` | uuid | no | FK→events | Event |
+| `space_id` | uuid | no | FK→spaces | Space; one open enquiry per (event, space) (partial unique index) |
+| `status` | text | no | — | Enquiry state machine (PRD §9.2). One of: submitted, viewed, info_requested, responded, quoted, accepted, declined, expired, withdrawn, lost |
+| `answers` | jsonb | no | — | Answers to the space questions |
+| `warnings` | text[] | no | — | Pre-submit warnings shown |
+| `response_deadline_at` | timestamptz | no | — | 2 business days, property time zone |
+| `first_response_at` | timestamptz | yes | — | First venue response |
+| `viewed_at` | timestamptz | yes | — | First viewed by venue |
+| `assigned_member_id` | uuid | yes | FK→users | Venue member |
+| `internal_notes` | text | yes | — | Venue-only notes |
+| `decline_reason` | text | yes | — | Decline reason. One of: dates_unavailable, capacity, proposal_not_suitable, other |
+| `decline_note` | text | yes | — | Free text |
+| `lost_reason` | text | yes | — | Why marked lost |
+| `closed_at` | timestamptz | yes | — | Closed |
+| `created_by` | uuid | yes | FK→users | Creator |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `updated_at` | timestamptz | no | — | Last change (application clock) |
+
+**Table: `threads`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `enquiry_id` | uuid | no | FK→enquiries, UNIQUE | One thread per enquiry |
+| `booking_id` | uuid | yes | FK→bookings | Booking once accepted (FK added in 004) |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `last_message_at` | timestamptz | yes | — | Inbox sort |
+| `last_message_org_kind` | text | yes | — | Unreplied filter |
+| `masked_count` | int | no | — | Masked contact details counter |
+
+**Table: `messages`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `thread_id` | uuid | no | FK→threads | Thread |
+| `sender_id` | uuid | yes | FK→users | Sender |
+| `sender_org_kind` | text | no | — | Side or system. One of: venue_operator, organizer, system |
+| `kind` | text | no | — | Text or system message. One of: text, system |
+| `body` | text | no | — | Original text (Admin only) |
+| `display_body` | text | no | — | Masked text shown to the other side before confirmation |
+| `was_masked` | boolean | no | — | Masking applied |
+| `attachments` | jsonb | no | — | Attachment file refs |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `edited_at` | timestamptz | yes | — | Edited (10-minute window) |
+| `deleted_at` | timestamptz | yes | — | Soft delete |
+
+**Table: `thread_reads`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `thread_id` | uuid | no | PK, FK→threads | Thread |
+| `org_id` | uuid | no | PK, FK→organizations | Reading org |
+| `last_read_at` | timestamptz | no | — | Unread tracking |
+
+**Table: `saved_replies`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `org_id` | uuid | no | FK→organizations | Venue org |
+| `title` | text | no | — | Title |
+| `body` | text | no | — | Text |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+### Quotes, bookings and agreements (M12, M13, M17)
+
+Owned by `src/server/quotes.ts`, `src/server/bookings.ts` and `src/server/lifecycle.ts`. `bookings` gains its Build 3 columns in `005_event_and_after.sql`.
+
+**Table: `quotes`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `enquiry_id` | uuid | no | FK→enquiries | Enquiry; UNIQUE(enquiry_id, version) |
+| `version` | int | no | — | 1, 2, … per enquiry |
+| `status` | text | no | — | Quote state machine (PRD §9.2). One of: draft, pending_approval, approved, sent, superseded, accepted, declined, expired, withdrawn |
+| `is_backup` | boolean | no | — | Sent while another party holds the dates; Accept disabled until released |
+| `lines` | jsonb | no | — | Line items (Rupiah, half-up per line) |
+| `totals` | jsonb | no | — | rentalAndAddOns, serviceCharge, ppn, venueTotal, organizerFee, organizerTotal |
+| `pricing_snapshot` | jsonb | no | — | Fee, commission, PPN and service-charge settings frozen at creation |
+| `payment_schedule` | jsonb | no | — | split/full, deposit %, deposit days, balance days before |
+| `cancellation_policy` | text | no | — | Policy name |
+| `policy_snapshot` | jsonb | no | — | Refund tiers frozen at creation |
+| `validity_days` | int | no | — | Validity (1–60 days) |
+| `valid_until` | timestamptz | yes | — | Expiry; `quote.expire` job |
+| `inclusions` | text | yes | — | Free text |
+| `exclusions` | text | yes | — | Free text |
+| `special_terms` | text | yes | — | Free text |
+| `event_changed` | boolean | no | — | Event edited after sending; Accept disabled |
+| `revision_comments` | jsonb | yes | — | Organizer revision request |
+| `decline_reason` | text | yes | — | Organizer reason |
+| `expire_reason` | text | yes | — | validity / dates_booked |
+| `approval_by` | uuid | yes | FK→users | Owner who approved |
+| `approval_at` | timestamptz | yes | — | Approval time |
+| `approval_comment` | text | yes | — | Return comment |
+| `created_by` | uuid | yes | FK→users | Venue member |
+| `sent_at` | timestamptz | yes | — | Sent |
+| `decided_at` | timestamptz | yes | — | Accepted/declined/expired |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `updated_at` | timestamptz | no | — | Last change (application clock) |
+
+**Table: `quote_templates`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `space_id` | uuid | no | FK→spaces | Space |
+| `name` | text | no | — | Template name |
+| `lines` | jsonb | no | — | Line items |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `bookings`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `reference` | text | no | UNIQUE | Human reference `BK-0001` (counter in `receipt_counters`) |
+| `quote_id` | uuid | no | FK→quotes, UNIQUE | Accepted quote; UNIQUE = one booking per quote |
+| `enquiry_id` | uuid | no | FK→enquiries | Enquiry |
+| `event_id` | uuid | no | FK→events | Event |
+| `space_id` | uuid | no | FK→spaces | Space |
+| `organizer_org_id` | uuid | no | FK→organizations | Organizer side |
+| `operator_id` | uuid | no | FK→organizations | Venue side |
+| `days` | jsonb | no | — | Booked days |
+| `status` | text | no | — | Booking state machine (PRD §9.2). One of: pending_agreement_and_deposit, confirmed, balance_due, fully_paid, in_progress, post_event_window, on_hold, settled, lapsed, cancelled_by_organizer, cancelled_by_venue |
+| `deposit_due_at` | timestamptz | no | — | Deposit/agreement deadline (lapse job) |
+| `balance_due_at` | timestamptz | yes | — | Balance due |
+| `balance_request_at` | timestamptz | yes | — | When the balance request is issued |
+| `balance_extended` | boolean | no | — | Owner used the one-time extension |
+| `pilot_terms_accepted_at` | timestamptz | no | — | Pilot terms ticked at acceptance |
+| `accepted_by` | uuid | yes | FK→users | Organizer member who accepted |
+| `confirmed_at` | timestamptz | yes | — | Agreement by both + deposit paid |
+| `lapsed_at` | timestamptz | yes | — | Lapsed |
+| `cancelled_at` | timestamptz | yes | — | Cancelled |
+| `event_start_at` | timestamptz | no | — | Start of first range |
+| `event_end_at` | timestamptz | no | — | End of last range |
+| `post_event_window_ends_at` | timestamptz | yes | — | End of the 72 h window |
+| `release_scheduled_at` | timestamptz | yes | — | 10:00 property time, next business day after the window |
+| `at_risk` | boolean | no | — | Venue flag |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `updated_at` | timestamptz | no | — | Last change (application clock) |
+| `cancelled_by` | uuid | yes | FK→users | Cancelling user (005) |
+| `cancel_reason` | text | yes | — | Reason (005) |
+| `cancellation` | jsonb | yes | — | Figures shown and executed (005) |
+| `no_show` | boolean | no | — | Organizer no-show (005) |
+| `released_at` | timestamptz | yes | — | Simulated release time (005) |
+| `settlement` | jsonb | yes | — | Settlement figures (005) |
+| `settlement_file_id` | uuid | yes | FK→files | Settlement statement PDF (005) |
+| `at_risk_reason` | text | yes | — | Reason (005) |
+
+**Table: `agreements`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `booking_id` | uuid | no | FK→bookings, UNIQUE | One agreement per booking |
+| `status` | text | no | — | Agreement state machine. One of: generating, generated, accepted_by_organizer, accepted_by_both, voided |
+| `file_id` | uuid | yes | FK→files | Latest generated PDF |
+| `sha256` | text | yes | — | Hash of the PDF |
+| `acceptances` | jsonb | no | — | `[{side, userId, typedName, at, ip}]` click-to-accept records |
+| `attempts` | int | no | — | PDF generation attempts (alert after 3) |
+| `last_error` | text | yes | — | Last generation error |
+| `generated_at` | timestamptz | yes | — | Last generated |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `booking_documents`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `booking_id` | uuid | no | FK→bookings | Booking |
+| `name` | text | no | — | Document name (from property required_docs) |
+| `mandatory` | boolean | no | — | Mandatory |
+| `due_at` | timestamptz | no | — | Event start − dueOffsetDays |
+| `status` | text | no | — | Compliance-item state. One of: not_started, submitted, changes_requested, approved, waived |
+| `reviewer_comment` | text | yes | — | Venue comment |
+| `reviewed_by` | uuid | yes | FK→users | Venue reviewer |
+| `reviewed_at` | timestamptz | yes | — | Reviewed |
+| `position` | int | no | — | Order |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `updated_at` | timestamptz | no | — | Last change (application clock) |
+
+**Table: `booking_document_versions`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `document_id` | uuid | no | FK→booking_documents | Checklist item |
+| `version` | int | no | — | Version number |
+| `file_id` | uuid | no | FK→files | Uploaded file |
+| `uploaded_by` | uuid | yes | FK→users | Organizer member |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `booking_problems`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `booking_id` | uuid | no | FK→bookings | Booking |
+| `reported_by` | uuid | yes | FK→users | Reporter |
+| `side` | text | no | — | Reporting side. One of: organizer, venue |
+| `description` | text | no | — | Text (≤ 4000 chars) |
+| `photos` | jsonb | no | — | Up to 5 photo file ids |
+| `status` | text | no | — | Open problems put the release on hold. One of: open, resolved |
+| `outcome` | text | yes | — | Admin decision. One of: release_as_is, adjusted |
+| `adjustment` | bigint | yes | — | Simulated amount moved from venue payable back to the organizer |
+| `resolution_note` | text | yes | — | Admin note |
+| `resolved_by` | uuid | yes | FK→users | Admin |
+| `resolved_at` | timestamptz | yes | — | Resolved |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+### Money: payment requests, payments, receipts and ledger (M14–M16)
+
+Owned by `src/server/bookings.ts` (payments, receipts, refunds on lapse/venue cancellation) and `src/server/lifecycle.ts` (release, organizer cancellation, adjustments). All amounts are `bigint` integer Rupiah.
+
+**Table: `payment_requests`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `booking_id` | uuid | no | FK→bookings | Booking; UNIQUE(booking_id, kind) |
+| `kind` | text | no | — | Deposit, balance or one full payment. One of: deposit, balance, full |
+| `amount` | bigint | no | — | Amount due (Rupiah) = venue_part + fee_part |
+| `venue_part` | bigint | no | — | Venue share |
+| `fee_part` | bigint | no | — | Spot-In fee share (deposit/full only) |
+| `due_at` | timestamptz | no | — | Due |
+| `issued_at` | timestamptz | no | — | Issued |
+| `status` | text | no | — | Request state. One of: open, paid, expired, cancelled |
+| `paid_at` | timestamptz | yes | — | Paid |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `payments`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `request_id` | uuid | no | FK→payment_requests | Payment request |
+| `booking_id` | uuid | no | FK→bookings | Booking |
+| `provider` | text | no | — | `simulator` today |
+| `provider_ref` | text | no | UNIQUE | Provider charge id (`SIM-<uuid>`); UNIQUE |
+| `method` | text | no | — | Test method. One of: test_va, test_qris, test_ewallet, test_card |
+| `amount` | bigint | no | — | Charged amount (copied from the request) |
+| `status` | text | no | — | Payment state. One of: created, pending, paid, expired, failed, refunded |
+| `instructions` | jsonb | no | — | Test VA number / QR string etc. |
+| `failure_reason` | text | yes | — | Provider reason |
+| `expires_at` | timestamptz | yes | — | min(24 h, due date) |
+| `paid_at` | timestamptz | yes | — | Paid |
+| `refunded_amount` | bigint | no | — | Simulated refunds so far |
+| `created_by` | uuid | yes | FK→users | Organizer member |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `payment_webhooks`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | bigserial | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `provider` | text | no | — | Provider |
+| `event_id` | text | no | — | Provider event id; UNIQUE(provider, event_id) = dedupe |
+| `payload` | jsonb | no | — | Raw callback |
+| `signature_ok` | boolean | no | — | HMAC verified |
+| `processed_at` | timestamptz | yes | — | Processed |
+| `received_at` | timestamptz | no | — | Received |
+
+**Table: `receipt_counters`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `issuer_key` | text | no | PK | `booking` or `receipt:<operator id>` |
+| `last_number` | int | no | — | Last number issued (upsert in the same transaction) |
+
+**Table: `receipts`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `number` | text | no | UNIQUE | `INV-XXXX-YYYYMM-00001` (receipt) or `CN-XXXX-YYYYMM-00001` (credit note), sequential per issuer; `PILOT-…` on rows created before v1.3 |
+| `kind` | text | no | — | Receipt or credit note. One of: receipt, credit_note |
+| `issuer_org_id` | uuid | no | FK→organizations | Venue operator |
+| `booking_id` | uuid | no | FK→bookings | Booking |
+| `payment_id` | uuid | yes | FK→payments | Payment |
+| `refers_to` | uuid | yes | FK→receipts | Original receipt (credit notes) |
+| `lines` | jsonb | no | — | Venue, PPN and fee lines |
+| `amount` | bigint | no | — | Total |
+| `file_id` | uuid | yes | FK→files | PDF |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `ledger_entries`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | bigserial | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `booking_id` | uuid | no | FK→bookings | Booking (every entry belongs to one booking) |
+| `debit_account` | text | no | — | Account receiving `amount` |
+| `credit_account` | text | no | — | Account giving `amount` (≠ debit) |
+| `amount` | bigint | no | — | Positive integer Rupiah |
+| `ref_type` | text | no | — | payment, refund, release, cancellation |
+| `ref_id` | text | yes | — | Payment id where relevant |
+| `memo` | text | yes | — | Reason. Table is append-only (trigger) |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+### Event pages, registration, passes and check-in (M28–M32)
+
+Owned by `src/server/event-pages.ts`.
+
+**Table: `event_pages`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `event_id` | uuid | no | FK→events, UNIQUE | One page per event |
+| `booking_id` | uuid | no | FK→bookings | The confirmed booking it is built on |
+| `organizer_org_id` | uuid | no | FK→organizations | Organizer |
+| `slug` | text | no | UNIQUE | Random unguessable slug (`/e/<slug>`); unlisted |
+| `title` | text | no | — | Title |
+| `summary` | text | no | — | ≤ 160 chars |
+| `description` | text | no | — | Description |
+| `cover_file_id` | uuid | yes | FK→files | Cover image (required to publish) |
+| `category` | text | no | — | Category |
+| `age_note` | text | yes | — | Age note |
+| `questions` | jsonb | no | — | ≤ 3 questions; ID-number questions are rejected |
+| `close_mode` | text | no | — | Auto close at session start or manual. One of: session_start, manual |
+| `status` | text | no | — | Event page state machine. One of: draft, live, registration_closed, ended, cancelled, removed |
+| `manually_closed` | boolean | no | — | Organizer closed registration |
+| `published_at` | timestamptz | yes | — | Published |
+| `removed_reason` | text | yes | — | Admin removal reason |
+| `created_by` | uuid | yes | FK→users | Creator |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `updated_at` | timestamptz | no | — | Last change (application clock) |
+
+**Table: `event_sessions`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `page_id` | uuid | no | FK→event_pages | Page; one session per booked day |
+| `day` | date | no | — | Local date |
+| `starts_at` | timestamptz | no | — | Start (inside booked hours) |
+| `ends_at` | timestamptz | no | — | End |
+| `capacity` | int | no | — | ≤ space max_capacity |
+| `taken` | int | no | — | Seats taken incl. pending; CHECK taken ≤ capacity |
+
+**Table: `registrations`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `session_id` | uuid | no | FK→event_sessions | Session |
+| `page_id` | uuid | no | FK→event_pages | Page |
+| `user_id` | uuid | no | FK→users | Attendee (quick attendee account if new) |
+| `email` | citext | no | — | Email; one active registration per (session, email) |
+| `name` | text | no | — | Name |
+| `answers` | jsonb | no | — | Answers |
+| `status` | text | no | — | pending until the email link is clicked. One of: pending, confirmed, cancelled |
+| `pending_expires_at` | timestamptz | yes | — | Pending seat hold expiry |
+| `ip` | text | yes | — | Client IP (rate limit) |
+| `cancelled_at` | timestamptz | yes | — | Cancelled |
+| `cancel_message` | text | yes | — | Organizer message |
+| `cancelled_by` | text | yes | — | Who cancelled. One of: attendee, organizer, system |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `confirmed_at` | timestamptz | yes | — | Confirmed |
+
+**Table: `pass_counters`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `page_id` | uuid | no | PK, FK→event_pages | Page |
+| `last_number` | int | no | — | Last pass number |
+
+**Table: `passes`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `registration_id` | uuid | no | FK→registrations, UNIQUE | One pass per registration |
+| `token` | text | no | UNIQUE | Random 192-bit token in the QR / `/kartu/<token>` |
+| `number` | text | no | — | `P-<booking>-<n>` |
+| `status` | text | no | — | Pass state. One of: issued, checked_in, cancelled, voided |
+| `checked_in_at` | timestamptz | yes | — | Check-in time |
+| `checked_in_by` | uuid | yes | FK→users | Organizer member |
+| `issued_at` | timestamptz | no | — | Issued |
+
+**Table: `check_in_log`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | bigserial | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `pass_id` | uuid | no | FK→passes | Pass |
+| `action` | text | no | — | Check-in or undo (≤ 5 min). One of: check_in, undo |
+| `actor_id` | uuid | yes | FK→users | Organizer member |
+| `at` | timestamptz | no | — | Time |
+
+### Notifications, email, reports and support (M21, M26, M36)
+
+Owned by `src/server/notify.ts`, `src/adapters/email.ts`, `src/server/messaging.ts` / `event-pages.ts` (reports) and `src/server/contact.ts`.
+
+**Table: `notifications`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `user_id` | uuid | no | FK→users | Recipient |
+| `event` | text | no | — | Catalog event key (`notify.<event>`) |
+| `title` | text | no | — | Rendered title |
+| `body` | text | yes | — | Rendered body |
+| `link` | text | yes | — | Deep link |
+| `transactional` | boolean | no | — | Cannot be turned off |
+| `read_at` | timestamptz | yes | — | Read |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `email_outbox`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `to_email` | citext | no | — | Recipient |
+| `subject` | text | no | — | Subject |
+| `text_body` | text | no | — | Plain text body |
+| `html_body` | text | yes | — | HTML body |
+| `category` | text | no | — | Notification event |
+| `status` | text | no | — | Delivery state (outbox driver marks `sent` without sending). One of: queued, sent, failed, bounced, skipped |
+| `error` | text | yes | — | SMTP error |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+| `sent_at` | timestamptz | yes | — | Sent |
+
+**Table: `reports`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `subject_type` | text | no | — | Reported thing. One of: space, event_page, message |
+| `subject_id` | uuid | no | — | Its id |
+| `reporter_id` | uuid | yes | FK→users | Reporter (may be anonymous) |
+| `reason` | text | no | — | Reason |
+| `text` | text | yes | — | Details |
+| `status` | text | no | — | Admin decision state. One of: open, dismissed, actioned |
+| `decision` | text | yes | — | Decision note |
+| `decided_by` | uuid | yes | FK→users | Admin |
+| `decided_at` | timestamptz | yes | — | Decision time |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+**Table: `contact_messages`**
+
+| Field | Type | Nullable | Key | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | PK | Primary key (random UUID; bigserial for append-only logs) |
+| `user_id` | uuid | yes | FK→users | Sender |
+| `subject_type` | text | yes | — | Optional subject. One of: booking, enquiry, event_page |
+| `subject_id` | uuid | yes | — | Subject id |
+| `text` | text | no | — | Message to the team |
+| `created_at` | timestamptz | no | — | When the row was created (application clock) |
+
+
+---
+
+## 6. State machines
 
 State names in the database match PRD §9.2. Transitions are guarded in SQL (`update … where status = '<expected>'` or `select … for update`), so a stale request can't move a record twice.
 
-### 5.1 Enquiry (Build 1)
+### 6.1 Enquiry (Build 1)
 
 ```mermaid
 stateDiagram-v2
@@ -419,7 +1955,7 @@ stateDiagram-v2
 - The response deadline is 2 business days in the property's time zone (§7.2), with reminder jobs at 24 h and 4 h before and an `enquiry.expire` job at the deadline (FR-M9-07). Any venue reply records `first_response_at` for response-time statistics.
 - Limits: 5 spaces per send, 10 open enquiries per event, 20 new enquiries per organization per day (FR-M9-03); a user can't enquire to their own operator's space (§12.6).
 
-### 5.2 Quote (Build 2, in progress)
+### 6.2 Quote
 
 ```mermaid
 stateDiagram-v2
@@ -445,7 +1981,7 @@ stateDiagram-v2
 - **Expiry.** `quote.expire` runs at `valid_until`; backup quotes may have had `valid_until` extended. `expire_reason` is `validity` or `dates_booked`.
 - `withdrawn` is allowed by the schema (PRD §9.2) but no venue action produces it yet.
 
-### 5.3 Booking (Build 2 in progress; later states Build 3)
+### 6.3 Booking
 
 ```mermaid
 stateDiagram-v2
@@ -456,13 +1992,13 @@ stateDiagram-v2
   lapsed --> balance_due: late deposit, dates still free (§12.1)
   confirmed --> balance_due: balance request issued
   balance_due --> fully_paid: balance paid
-  fully_paid --> in_progress: first event day (Build 3)
-  in_progress --> post_event_window: last day ends (Build 3)
-  post_event_window --> on_hold: problem reported (Build 3)
-  on_hold --> post_event_window: Admin resolves (Build 3)
-  post_event_window --> settled: simulated release (Build 3)
-  confirmed --> cancelled_by_organizer: (Build 3)
-  confirmed --> cancelled_by_venue: (Build 3)
+  fully_paid --> in_progress: first event day
+  in_progress --> post_event_window: last day ends
+  post_event_window --> on_hold: problem reported
+  on_hold --> post_event_window: Admin resolves
+  post_event_window --> settled: simulated release
+  confirmed --> cancelled_by_organizer:
+  confirmed --> cancelled_by_venue:
   balance_due --> cancelled_by_organizer
   balance_due --> cancelled_by_venue
   fully_paid --> cancelled_by_organizer
@@ -471,10 +2007,10 @@ stateDiagram-v2
 
 - **Confirmed** means both agreement acceptances **and** the deposit (or full payment) are in (PRD §11.2). `maybeConfirm()` runs after each agreement acceptance and each successful payment, locks the booking row and checks both conditions; on success it turns `booking_hold` entries into `booked`.
 - On confirmation, contact phones become visible in the booking workspace (FR-M1-05) and message masking stops for the thread (FR-M10-03).
-- A missed balance does **not** lapse the booking: the `booking.balance_missed` job notifies the venue Owner, who can extend once by up to 3 days (`extendBalance()`) or cancel under the organizer policy (cancellation is Build 3) (FR-M14-06).
-- The cancellation and post-event states are already allowed by the schema CHECK; no code moves a booking into them yet.
+- A missed balance does **not** lapse the booking: the `booking.balance_missed` job notifies the venue Owner, who can extend once by up to 3 days (`extendBalance()`) or cancel under the organizer policy (FR-M14-06).
+- Cancellations, the post-event window, problem holds and the simulated release are implemented in `src/server/lifecycle.ts` (Build 3, D5–D7).
 
-### 5.4 Other machines
+### 6.4 Other machines
 
 | Machine | States (as stored) | Build |
 |---|---|---|
@@ -484,15 +2020,15 @@ stateDiagram-v2
 | Payment | `pending` → `paid` / `expired` / `failed`; `paid` → `refunded` (simulated) | 2 |
 | Space | `draft` → `in_review` → `published` ⇄ `unpublished`; `suspended` (Admin) | 1 |
 | Organization verification | `unsubmitted` → `pending` → `verified` / `rejected` | 1 |
-| Compliance item, event page, registration, pass | as PRD §9.2 | 3 (planned) |
+| Compliance item, event page, registration, pass | as PRD §9.2 | 3 |
 
 `generating` is an implementation state not in PRD §9.2: the booking row and agreement row are created in the acceptance transaction, and the PDF is rendered right after it. If rendering fails it is retried every minute by an `agreement.generate` job; after 3 failures the Admins are emailed (§12.3).
 
 ---
 
-## 6. Money handling
+## 7. Money handling
 
-### 6.1 Integer Rupiah and rounding
+### 7.1 Integer Rupiah and rounding
 
 `src/lib/money.ts`:
 
@@ -502,7 +2038,7 @@ stateDiagram-v2
 - Each line is rounded once; totals are sums of rounded lines (PRD §11.2).
 - Display: `formatRupiah()` → "Rp 25.000.000" (FR-M25-02); input parsing accepts "25.000.000", "Rp 25.000.000" and "25000000".
 
-### 6.2 Quote totals
+### 7.2 Quote totals
 
 `quoteTotals(lines, pricingSnapshot)` in `src/lib/quote-math.ts`:
 
@@ -516,13 +2052,13 @@ stateDiagram-v2
 | Spot-In fee | `pct(rental + add-ons, feeBps)` clamped to [min, max]; 0 if there is nothing to rent. Default 3%, min Rp 50.000, max Rp 2.500.000 (PRD §11.1) |
 | Organizer total | venue total + Spot-In fee |
 
-Commission (default 10%) is stored in the pricing snapshot but is only charged at release, which is Build 3.
+Commission (default 10%) is stored in the pricing snapshot and charged at release or on a cancellation where the venue keeps money (`lifecycle.ts`).
 
 The **pricing snapshot** (PKP flag, service charge, PPN rate and DPP rule, fee rate and caps, commission) is copied into the quote when the draft is created, and the cancellation policy tiers are copied into `policy_snapshot`. Admin changes apply only to quotes created afterwards (FR-M24-03, AC-M24/M25/M26-2 is tested).
 
 **Worked example** (PRD §11.2, AC-M12-1, covered by `tests/unit-core.test.ts` and `tests/build2.test.ts`): rental 3 × Rp 25.000.000 + electricity 40 × 3 × Rp 50.000 = 81.000.000; PPN 8.910.000; venue total 89.910.000; fee 2.430.000; organizer total 92.340.000; deposit 47.385.000; balance 44.955.000.
 
-### 6.3 Payment schedule rules
+### 7.3 Payment schedule rules
 
 `paymentPlan()` and `validateSchedule()` in `src/lib/quote-math.ts` (FR-M12-02, FR-M15-09):
 
@@ -538,21 +2074,21 @@ The **pricing snapshot** (PKP flag, service charge, PPN rate and DPP rule, fee r
 
 Only the deposit (or full) request is created at acceptance; the balance request is created by the `booking.balance_issue` job. Payment reminders are scheduled 3 days and 1 day before the due date and on the due date (12 hours before the 23:59 deadline) (FR-M14-05).
 
-### 6.4 Double-entry ledger
+### 7.4 Double-entry ledger
 
-`src/server/ledger.ts` (FR-M16-07; Build 2, in progress):
+`src/server/ledger.ts` (FR-M16-07):
 
 - Each row moves `amount` (> 0) from `credit_account` to `debit_account` for one booking. Rows are **append-only** (database trigger). A balance per account is the sum of debits minus credits; across all accounts it is always zero.
-- Accounts used today: `organizer_paid` (source of sandbox money), `held`, `refunds`. Accounts defined for Build 3 release: `venue_payable`, `spotin_commission`, `spotin_fee`.
+- Accounts: `organizer_paid` (source of sandbox money), `held`, `refunds`, `venue_payable`, `spotin_commission`, `spotin_fee`.
 
 | Event | Entry | Status |
 |---|---|---|
 | Payment succeeded | debit `held`, credit `organizer_paid`, amount = payment | Build 2 |
 | Lapse refund / late deposit refund | debit `refunds`, credit `held`, amount = paid − already refunded | Build 2 |
-| Simulated release | debit `venue_payable` / `spotin_commission` / `spotin_fee`, credit `held` | Build 3 (planned) |
-| Policy-based cancellation refund | debit `refunds`, credit `held`; retained part to `venue_payable` with commission on the ex-PPN share kept (PRD §11.3) | Build 3 (planned) |
+| Simulated release | debit `venue_payable` / `spotin_commission` / `spotin_fee`, credit `held` | Build 3 |
+| Policy-based cancellation refund | debit `refunds`, credit `held`; retained part to `venue_payable` with commission on the ex-PPN share kept (PRD §11.3) | Build 3 |
 
-### 6.5 Reconciliation
+### 7.5 Reconciliation
 
 `reconcile(bookingId)` (FR-M24-05, AC-M24/M25/M26-3) compares independent sources and returns a list of problems:
 
@@ -566,60 +2102,159 @@ Only the deposit (or full) request is created at acceptance; the balance request
 
 The Admin ledger page (`/admin/buku-besar`) lists bookings with their reconciliation result; the booking workspace shows it too. A test alters ledger rows directly in the database and asserts the booking is flagged.
 
-### 6.6 Receipts
+### 7.6 Receipts
 
-On each successful payment one receipt is issued in the same transaction (FR-M15-01, -02): number `PILOT-<issuer prefix>-<5-digit sequence>` from a per-issuer counter; lines are the venue part split into ex-PPN amount and PPN (PPN pro-rated from the quote with half-up rounding), plus a separate "Biaya layanan Spot-In" line when the payment includes the fee. The PDF is titled as a pilot receipt, not a tax invoice. A refund creates a **credit note** pointing to the original receipt; receipts are never deleted.
-
----
-
-## 7. Time: app clock, business days and the job queue
-
-### 7.1 Application clock
-
-`src/lib/clock.ts` (FR-M38-10). Every deadline, expiry, reminder, job and service timestamp reads `now()` from here, never `Date.now()` directly (`AGENTS.md`).
-
-- `now()` = system time + an offset stored in `settings.demo_clock_offset_ms`, cached for 1 second.
-- The offset is read only when `APP_ENV` is `demo` or `test` (`demoClockEnabled`). In `development` and `pilot` it is always 0, and `setClockOffsetMs()` throws.
-- The clock only moves forward. An Admin moves it from the admin settings page (`advanceDemoClock()`); the change is written to the admin audit log and an immediate `tick()` runs due jobs, so holds expire, reminders fire and deadlines pass during the demo (AC-M38-7).
-
-### 7.2 Business days and time zones
-
-`src/lib/business-days.ts`, `src/lib/time.ts` (PRD §11.6):
-
-- A business day is Monday–Friday and not in `holiday_calendar` (national holidays and cuti bersama, editable by Admins, FR-M24-11), evaluated in the property's time zone.
-- `businessDayDeadline(start, n, tz, holidays)`: 23:59 of the n-th business day after the start day; the start day never counts. Tested with the PRD example (Friday 16:00 WIB, Monday holiday → Wednesday 23:59 WIB).
-- `nextBusinessDayAt(after, "10:00", tz, holidays)`: for the Build 3 release rule (§11.7), already unit-tested across a holiday.
-- `businessHoursBetween()`: 09:00–17:00 on business days, for median response time (FR-M22-03, Build 3 dashboards).
-- Time zone of a property is prefilled from the pin's longitude (WIB/WITA/WIT) and editable (FR-M4-01).
-
-### 7.3 Job queue
-
-`src/lib/jobs.ts` and `src/server/jobs.ts` — a PostgreSQL table instead of a separate queue service (the Build 1 plan named pg-boss; the table approach was chosen so jobs follow the app clock).
-
-- `schedule(kind, runAt, payload, { uniqueKey })` inserts or **replaces** a job by `unique_key` (e.g. `booking:<id>:deposit_deadline`), so rescheduling is idempotent. It can run inside the caller's transaction.
-- `cancelJobs(prefix)` cancels pending jobs by key prefix (e.g. all `booking:<id>:` jobs on lapse).
-- `tick()` claims one due job at a time with `for update skip locked` where `run_at <= now()` (app clock), runs its handler, and marks it `done`. A failure retries after 60 s; after 3 attempts the job is `failed`.
-- Handlers must be safe to run late or twice: each re-reads the record and checks its status and deadline before acting (e.g. `depositDeadlineJob` returns if the booking is no longer pending or the deadline moved).
-- **Triggers:** `instrumentation.ts` starts a 30-second ticker inside the Node server (not in tests, or when `DISABLE_JOB_TICKER=1`); hosts can also call `POST /api/cron/tick` with `Authorization: Bearer $APP_SECRET`; moving the demo clock ticks immediately; `npm run jobs:tick` runs one tick from the CLI.
-
-| Job kind | Scheduled when | Build |
-|---|---|---|
-| `enquiry.reminder` (24 h, 4 h), `enquiry.expire` | Enquiry sent | 1 |
-| `hold.expiring` (−24 h), `hold.expire` | Tentative hold placed | 1 |
-| `admin.daily_reminder` | Server start; daily | 1 |
-| `quote.expire` | Quote sent; backup validity extended | 2 |
-| `agreement.generate` | Agreement rendering failed (retry) | 2 |
-| `booking.deposit_deadline` | Quote accepted | 2 |
-| `booking.payment_reminder` (d3, d1, d0) | Deposit/full request created; balance issued; balance extended | 2 |
-| `booking.balance_issue` | Quote accepted (split schedule) | 2 |
-| `booking.balance_missed` | Balance issued or extended | 2 |
-| Readiness warnings, post-event window end, release, registration hold release | — | 3 (planned) |
+On each successful payment one receipt is issued in the same transaction (FR-M15-01, -02): number `INV-<issuer prefix>-<YYYYMM in WIB>-<5-digit sequence>` from a per-issuer counter (credit notes `CN-…`, same counter); lines are the venue part split into ex-PPN amount and PPN (PPN pro-rated from the quote with half-up rounding), plus a separate "Biaya layanan Spot-In" line when the payment includes the fee. The PDF is titled as a pilot receipt, not a tax invoice. A refund creates a **credit note** pointing to the original receipt; receipts are never deleted.
 
 ---
 
-## 8. Permissions model
+## 8. Payments: checkout page and simulator
 
-### 8.1 Roles
+### 8.1 What the organizer sees
+
+`/pemesanan/[id]/bayar/[requestId]` (FR-M14-01, PRD v1.3) is laid out like an Indonesian payment gateway:
+
+1. **Summary card:** amount, booking reference (`BK-nnnn`), Spot-In fee line when included, due time in WIB.
+2. **Method picker** (`PayMethodPicker`, client component): four method cards — Virtual account, QRIS,
+   Dompet digital, Kartu kredit/debit — then a bank grid (BCA, BNI, BRI, Mandiri, Permata) or wallet grid
+   (GoPay, OVO, DANA, ShopeePay). The form posts `method` and `channel`; nothing else is typed.
+3. **Instructions panel** for the pending charge:
+   - VA: bank name, 16-digit VA grouped in fours with a **Salin** button, "transfer exactly Rp…", and
+     collapsible how-to-pay steps for ATM, m-banking and internet banking.
+   - QRIS: a QR image rendered server-side with `qrcode` from the simulator's QRIS-like string.
+   - E-wallet: a QR plus "open {wallet} and approve the notification".
+   - Card: a saved test card (brand + last four digits) with a 3-D Secure note; no card fields.
+4. **Confirm:** in test mode, **Saya sudah membayar** (or **Bayar Rp…** for card) sends the simulator's
+   signed `paid` callback. "Gagal" and "Kedaluwarsa" sit under a collapsed **Opsi mode uji**. A small line
+   says "Mode uji: tidak ada uang nyata yang ditarik."
+5. **Success screen** once the request is paid: tick, amount, receipt number (`INV-…`), booking reference,
+   method and bank/wallet, paid-at time, **Unduh kuitansi** and back to the booking.
+
+Switching method or bank expires the previous pending charge (one open charge per request); choosing the
+same method and bank again reuses the pending charge.
+
+```mermaid
+sequenceDiagram
+  actor O as Organizer
+  participant P as Pay page
+  participant B as bookings.ts
+  participant S as Simulator adapter
+  participant DB as PostgreSQL
+  O->>P: choose VA · BNI, Lanjutkan pembayaran
+  P->>B: startPayment(requestId, test_va, bni)
+  B->>DB: expire other pending charges of this request
+  B->>S: createCharge(ref, amount, method, channel)
+  S-->>B: SIM-ref, {channel: bni, vaNumber: 8808…}
+  B->>DB: insert payments (pending, instructions)
+  P-->>O: VA number + Salin + steps
+  O->>P: Saya sudah membayar (test mode)
+  P->>B: simulatePayment(paid)
+  B->>B: handleCallback(signed payload) → paymentSucceeded
+  B->>DB: tx: payment paid, request paid, ledger held ← organizer_paid, receipt INV-…
+  P-->>O: success screen + Unduh kuitansi
+```
+
+### 8.2 Adapter
+
+`src/adapters/payments.ts` keeps the provider interface (`createCharge`) and the four method ids already
+allowed by the database CHECK (`test_va`, `test_qris`, `test_ewallet`, `test_card`), so no migration is
+needed. `CHANNELS` lists the banks and wallets per method; `validChannel()` falls back to the first one.
+The simulator's VA numbers use bank-style prefixes (BCA `39010`, BNI `8808`, BRI `26215`, Mandiri `88908`,
+Permata `8215`) so the page looks real; the numbers are random and route nowhere. The channel is stored in
+`payments.instructions.channel`.
+
+### 8.3 Real provider later
+
+A Xendit (or Midtrans) test-mode driver would implement the same `createCharge` and map `channel` to the
+provider's bank code. The webhook route already stores raw payloads and dedupes on `(provider, event_id)`;
+Xendit authenticates callbacks with `x-callback-token`, so the route needs a provider-specific verifier when
+that driver is added (§16).
+
+### 8.4 Guardrails
+
+- No input for card number, CVV, PIN or bank account anywhere (FR-M14-14, FR-M38-04); `npm run pii-scan`
+  still scans for card-like numbers.
+- The server refuses live keys (`XENDIT_SECRET_KEY` must be empty or `xnd_development_…`).
+- The simulate actions check that the payment belongs to a booking the user can see; they are only shown
+  when `isTestMode()` is true.
+
+---
+
+## 9. Location and time: DKI Jakarta, WIB
+
+### 9.1 City and kecamatan lists
+
+`src/lib/jakarta.ts` holds `JAKARTA_AREAS`: the six DKI cities and their 44 kecamatan (Jakarta Pusat 8,
+Utara 6, Barat 8, Selatan 10, Timur 10, Kepulauan Seribu 2). `jakartaCity()` and `jakartaArea()` return
+the canonical spelling for any case or spacing, or `null`.
+
+- **Forms:** `JakartaCitySelect` renders the city dropdown and, with `withArea`, a dependent kecamatan
+  dropdown that resets when the city changes. Used on `/venue/properti` (city + kecamatan, required city),
+  `/venue/pengaturan`, `/organizer/tim` and `/mulai` (organization city, optional). If a stored value is
+  outside DKI (older data), the form shows "Tersimpan: … Pilih ulang kota di DKI Jakarta."
+- **Server:** `saveProperty()` rejects a non-DKI city (`listings.cityNotJakarta`) or a kecamatan from another
+  city (`listings.areaNotInCity`) and stores canonical names. `createOrganization()` /
+  `updateOrganization()` apply the same city rule when a city is given.
+- **Search:** every "Di mana?" dropdown (home, `/cari` filters, `/jelajah`) offers **Jakarta** (all of DKI)
+  and the six DKI cities (`src/lib/regions.ts`: `REGIONS = ["Jakarta"]`, `SEARCH_CITIES`). The region
+  matches `city ilike '%Jakarta%'` or any DKI city, so Kepulauan Seribu is included. The home "cities" tiles
+  show only DKI cities that have published spaces.
+
+### 9.2 WIB only
+
+Every new or saved property gets `timezone = 'Asia/Jakarta'`; the form has no time-zone field and shows
+"Semua jam di Spot-In memakai WIB (Jakarta)." `src/lib/time.ts` keeps WITA/WIT support and its unit tests,
+so other cities can return without touching deadline code. Existing rows with another zone keep it until
+the property is saved again.
+
+### 9.3 Application clock, business days and jobs
+
+- **Application clock** (`src/lib/clock.ts`): `now()` is system time plus an offset stored in settings. The
+  offset only moves forward and only in `demo`/`test` (FR-M38-10); the e2e suite pins the app to
+  6 Nov 2026 so demo dates never expire.
+- **Business days** (`src/lib/business-days.ts`): Monday–Friday not in `holiday_calendar` (national
+  holidays and cuti bersama), evaluated in WIB. `businessDayDeadline(start, n, tz, holidays)` ends at 23:59
+  of the Nth business day; `nextBusinessDayAt()` drives release at 10:00; `businessHoursBetween()` counts
+  09:00–17:00 for response-time statistics.
+- **Jobs** (`src/lib/jobs.ts`): a `jobs` table keyed by a unique `key`, run on the application clock.
+  A long-lived server ticks every 30 s (`src/instrumentation.ts`). On Vercel the in-process ticker is off
+  (`DISABLE_JOB_TICKER=1`); Vercel Cron (Hobby) calls `/api/cron/tick` once a day, and for 5-minute runs an
+  external scheduler such as cron-job.org calls the same route with `Authorization: Bearer $CRON_SECRET`
+  (`docs/ops/database.md`).
+
+---
+
+## 10. Catalog, event discovery and price negotiation
+
+### 10.1 Venue catalog (M40)
+
+`catalog_venues` (migrations 007–008) is a read-only directory imported from
+`data/katalog/openspace-dki.csv` by `npm run catalog:import`: name, region (DKI city), category, area and
+capacity, power, loading dock, facilities, opening hours, transit, **budget level 1–4** with a note,
+contacts, source URL, **floor plan** (`/denah/<slug>.webp`) and a credited photo (`/katalog-foto/…`).
+`/katalog` lists and filters it; `/katalog/[slug]` shows the floor plan and the operator's own contact.
+Search shows catalog venues of the searched area under the results. Catalog venues are never bookable.
+
+### 10.2 Jelajah acara (event discovery)
+
+With `EVENT_DISCOVERY=on`, an organizer can tick "Tampilkan acara ini di halaman Jelajah acara" on a live page
+(`event_pages.listed`). `/jelajah` lists listed pages with at least one session not yet ended, filtered by
+keyword, region and "sedang berlangsung / segera", with a map. Pages stay `noindex`, out of sitemaps and
+without structured data, and keep the pilot label (FR-M28-05, -17).
+
+### 10.3 Nego harga
+
+`requestRevision()` accepts an optional `proposedTotal` (whole Rupiah) next to the general and per-line
+comments and stores it in `quotes.revision_comments`. The venue sees it on the quote builder and answers
+with a new version or in the thread. Both sides see a deal-stage strip (Permintaan → Diskusi → Penawaran →
+Nego harga → Sepakat) with a "next step" hint per side (`deal.*` messages).
+
+---
+
+
+## 11. Permissions model
+
+### 11.1 Roles
 
 From PRD §4.3, coded in `src/lib/permissions.ts` as two fixed tables:
 
@@ -635,7 +2270,7 @@ From PRD §4.3, coded in `src/lib/permissions.ts` as two fixed tables:
 
 The database backs this up: a membership's role must belong to its org kind (CHECK), and a user can be in at most one org of each kind. A **Spot-In Admin** is `users.is_admin`; admin pages also require TOTP enrolment and a 2FA-passed session (`requireAdminPage()`, FR-M1-03, FR-M24-12).
 
-### 8.2 Server-side checks
+### 11.2 Server-side checks
 
 - Every service function receives an `Actor` (user ID + IP) and calls `requirePermission()` / `requireOrgPermission()` / `requireAdmin()` itself; pages and actions never decide access (FR-M2-14).
 - Records are loaded **through** the actor's organization (e.g. `quoteForVenue` joins quote → enquiry → space → property and compares `operator_id`; `bookingFor` resolves the side from the actor's memberships). A record of another organization, a non-UUID ID and a missing record all raise the same `PermissionError`, shown as "Anda tidak punya akses …", so existence is never revealed (AC-M2-1).
@@ -646,39 +2281,39 @@ The database backs this up: a membership's role must belong to its org kind (CHE
 
 ---
 
-## 9. Localization (i18n catalog)
+## 12. Localization (i18n catalog)
 
 PRD FR-M25-01/02/05:
 
 - **One catalog**, `messages/id.json` (Bahasa Indonesia), used by next-intl on pages and by `t()` in `src/lib/i18n.ts` for server code (emails, notifications, PDFs, error messages). Services throw `AppError("<catalog key>", values)`; the web layer translates.
 - **Lint rule.** ESLint `react/jsx-no-literals` (with a short allow-list of symbols such as "Rp", "m²", "·") fails the build on literal text in JSX (`eslint.config.mjs`).
 - **Catalog tests.** `tests/pilot-and-catalog.test.ts` checks that every static key used in `src` exists, that every value of each dynamic key family exists (e.g. notification events, statuses), and that there is a single catalog file. In tests, a missing key throws.
-- **Formatting.** "Rp 25.000.000", "12 Des 2026", and times in the property's time zone with a WIB/WITA/WIT label (`src/lib/time.ts`).
+- **Formatting.** "Rp 25.000.000", "12 Des 2026", and times with a WIB label (`src/lib/time.ts`; WITA/WIT labels remain supported for older rows).
 - **English later.** Adding `messages/en.json` and a locale switch is the Phase 2 path; no code strings need to move for UI text.
 
-Known gap: the lint rule covers JSX only. A few server-side strings are still literals — the receipt line labels in `src/server/bookings.ts` (Build 2, in progress) — and should move to the catalog before Build 2 is merged.
+Known gap: the lint rule covers JSX only. A few server-side strings are still literals — the receipt line labels in `src/server/bookings.ts` — and should move to the catalog before Build 2 is merged.
 
 ---
 
-## 10. Generated documents (PDF)
+## 13. Generated documents (PDF)
 
-`src/lib/pdf.ts` and `src/server/documents.ts` (Build 2, in progress; FR-M38-01):
+`src/lib/pdf.ts` and `src/server/documents.ts` (FR-M38-01):
 
 - One renderer, `renderPdf(spec)`, takes a document spec of blocks (heading, text, key-value, table, money rows, spacer) and draws A4 pages with `pdf-lib` and the standard Helvetica fonts (characters outside WinAnsi are mapped, e.g. "≥" → ">=").
 - **Watermark by construction.** After layout, every page gets a large diagonal "PILOT" watermark, a "PILOT" badge in the top corner and a footer note with page numbers. There is no code path that renders a page without them. PDF metadata also carries "(PILOT)" in the title and "PILOT, not binding" keywords.
 - The renderer returns the bytes and their **SHA-256**. For agreements, the hash is stored in `agreements.sha256` so a downloaded file can be checked (FR-M13-07).
 - Documents built on it today: quote (FR-M12-09), pilot agreement "Sample agreement (pilot)" with the acceptance record on the last page (FR-M13-02/07/10), receipt and credit note (FR-M15-01), quote comparison (FR-M8-05).
-- Planned for Build 3: per-booking statement and CSV (FR-M15-07), settlement statement (FR-M16-09), pass, printable attendee list.
+- Built in Build 3: per-booking statement and CSV (`/api/documents/statement`, FR-M15-07) and the settlement statement at release (FR-M16-09, `lifecycle.ts`).
 - Generated files are stored through the storage adapter as `files` rows with purpose `generated_pdf` and served only to the two parties of the booking (`/api/documents/*` re-checks access through the services).
 - AC-M38-1 asks for a test that generates every document type and finds none without the watermark; the Build 2 tests check the quote and agreement PDFs. Extending the check to every type is listed in §15.
 
-The **pilot banner** ("Mode pilot – pemesanan latihan, tidak mengikat, tanpa pembayaran nyata") is rendered by the root layout on every page, which is stricter than "every page of a booking flow".
+The **pilot banner** ("Mode pilot – pemesanan latihan, tidak mengikat, tanpa pembayaran nyata") is rendered by `BookingFlowBanner` only on booking-flow pages (`/pemesanan/…`, enquiry send and compare), as FR-M38-01 asks; the site-wide top banner was removed in the redesign.
 
 ---
 
-## 11. Security and privacy
+## 14. Security and privacy
 
-### 11.1 Authentication and sessions
+### 14.1 Authentication and sessions
 
 - Passwords hashed with **argon2** (PRD §8). Email magic links and password reset use single-use tokens; tokens and session IDs are random 256-bit values stored only as SHA-256 hashes.
 - Session cookie `spotin_session`: `HttpOnly`, `SameSite=Lax`, `Secure` when served over HTTPS, 30-day max age; idle sessions expire after the configured period (default 30 days); sessions can be listed and revoked (FR-M1-04).
@@ -686,20 +2321,20 @@ The **pilot banner** ("Mode pilot – pemesanan latihan, tidak mengikat, tanpa p
 - Admin 2FA with TOTP; the TOTP check is rate-limited.
 - **Rate limits** (fixed window in PostgreSQL, `src/lib/rate-limit.ts`): sign-up per IP, login per email and per IP, magic link and reset per email, TOTP per user, messages and reports per user, enquiry sends per user. Registration limits (10 per IP per hour per event page, FR-M30-10) come with Build 3.
 
-### 11.2 Data rule (no ID, bank or card data)
+### 14.2 Data rule (no ID, bank or card data)
 
 - **No fields exist** for ID documents, selfies, NIK, NPWP, NIB, deeds, bank accounts or card numbers (comment at the top of `001_core.sql`; FR-M38-04, AC-M2-2). Phones are optional, unverified contact fields.
 - `npm run pii-scan` (`scripts/pii-scan.ts`) fails if any column name matches the blocked list (nik, ktp, npwp, nib, passport, selfie, deed, akta, iban, bank_account, account_number, card_number, cvv) and scans text columns for 16-digit NIK-like or card-like numbers. It runs in CI against the e2e database and before the demo.
 - Payment methods are test methods only; the simulator shows a test card *hint*, and no card or VA data entered by a user is stored.
-- Registration questions that ask for ID numbers or sensitive data will be refused (FR-M30-02, Build 3).
+- Registration questions that ask for ID numbers or sensitive data are refused (FR-M30-02).
 
-### 11.3 Pilot guard
+### 14.3 Pilot guard
 
 `assertPilotSafe()` runs when config is first loaded and throws, so the server **refuses to start**, if `PILOT_MODE` is not on, or if `XENDIT_SECRET_KEY` is set and does not start with `xnd_development_` (FR-M14-13, FR-M38-07, unit-tested). Seed scripts refuse the `pilot` environment; demo and pilot data live in separate databases (FR-M38-06).
 
-### 11.4 Payment webhooks: signatures and idempotency
+### 14.4 Payment webhooks: signatures and idempotency
 
-`POST /api/payments/webhook` → `handleCallback()` (Build 2, in progress; PRD §10, §12.4):
+`POST /api/payments/webhook` → `handleCallback()` (PRD §10, §12.4):
 
 1. **Verify** the `x-callback-signature` header: HMAC-SHA256 (keyed with `APP_SECRET`) over the JSON payload, compared in constant time. Invalid → HTTP 401.
 2. **Store raw** in `payment_webhooks` with `signature_ok`, before any processing.
@@ -709,16 +2344,16 @@ The **pilot banner** ("Mode pilot – pemesanan latihan, tidak mengikat, tanpa p
 
 In the pilot the simulator is the only sender: the tester presses "simulate paid / failed / expired" on the payment page and the simulator builds a signed callback that goes through the same handler.
 
-### 11.5 Files
+### 14.5 Files
 
 Uploads are type- and size-checked (10 MB; PDF/JPG/PNG, plus DOCX/XLSX for messages), virus-scanned before storage, photos converted to WebP, and served only through `/api/files/[id]?exp=…&sig=…` (HMAC-signed, expiring, `nosniff`, private cache) and only when the scan result is clean (PRD §8).
 
-### 11.6 Unlisted and not indexed
+### 14.6 Unlisted and not indexed
 
-- The root layout sets `robots: { index: false, follow: false }` for every page, and shortlist share pages set it again; there is no sitemap and no structured data. Event pages (Build 3) will be reachable only by link with a random token, excluded from search and any list (FR-M28-05).
-- Pass QR codes (Build 3) will encode a URL with a ≥ 128-bit random token (FR-M31-02).
+- The root layout sets `robots: { index: false, follow: false }` for every page, and shortlist share pages set it again; there is no sitemap and no structured data. Event pages will be reachable only by link with a random token, excluded from search and any list (FR-M28-05).
+- Pass QR codes will encode a URL with a ≥ 128-bit random token (FR-M31-02).
 
-### 11.7 Privacy (UU PDP) and audit
+### 14.7 Privacy (UU PDP) and audit
 
 - Consent records (terms, privacy, pilot notice) with version and time at sign-up; 18+ confirmation (FR-M1-09, FR-M38-03/09). The pilot notice names the hosting provider and country from admin settings (still placeholders until Q21 is answered).
 - Data export as JSON (`/api/akun/ekspor`) and in-app account deletion (FR-M38-05); a documented, tested deletion job for the pilot end date (`docs/pilot-deletion.md`).
@@ -728,22 +2363,215 @@ Uploads are type- and size-checked (10 MB; PDF/JPG/PNG, plus DOCX/XLSX for messa
 
 ---
 
-## 12. Accessibility and UI
+## 15. UI and brand system
 
-- Target: WCAG 2.1 AA for the booking flow and the event page, registration and pass (PRD §8, AC-NFR-4).
-- The UI uses Radix-based shadcn/ui components (keyboard and screen-reader support built in), a skip link to `#main`, `lang="id"`, and visible focus styles.
-- Playwright tests run **axe-core** with the `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` tags on the pages they visit and fail on violations (`e2e/helpers.ts`). The Leaflet map container is excluded from the scan; the address text and list view give a non-map alternative.
-- Mobile-first layouts for organizer, owner and attendee screens; venue dashboards target laptops (PRD §8). The visual design follows `docs/mockups` (46 screens, 183 states), which also documents the empty, loading, error and permission states from PRD §12.
+### 15.1 Direction
+
+Peerspace-inspired: white canvas, large photography, near-black type, one bold purple for actions. The
+older green system in `docs/mockups` is kept only as a record of the v1.2 state inventory (empty, loading,
+error and permission states), which the app still follows.
+
+### 15.2 Tokens (`src/app/globals.css`)
+
+| Token | Value | Use | Contrast on white |
+|---|---|---|---|
+| `--brand` | `#5b2bd8` | Primary buttons, links, focus ring, selected states | 7.5:1 |
+| `--brand-hover` | `#4a1fbf` | Hover | — |
+| `--brand-soft` | `#efe9fd` | Selected backgrounds, positive notices | brand on it 6.6:1 |
+| `--brand-deep` | `#21104f` | Hero gradient, saved-card visual | — |
+| `--ink` | `#141414` | Body text | 18.6:1 |
+| `--muted` | `#5f6168` | Secondary text | 6.3:1 |
+| `--accent-warm` / `--accent-ink` | `#e0892d` / `#8a4b0f` | Waiting states (never text in the light tone) | 2.6:1 / 6.79:1 |
+| `--danger` | `#b42318` | Errors | 6.57:1 |
+| `--field` | `#8a8c93` | Form borders | 3.4:1 (SC 1.4.11) |
+
+Typography: **Plus Jakarta Sans** (variable, `@fontsource-variable`). Components: Tailwind CSS 4 +
+shadcn/ui on Radix, mapped onto the tokens above; shared building blocks in `src/components/kit.tsx`
+(`PageTitle`, `Panel`, `Notice`, `Status`, `MoneyRow`, `Facts`, `BookingProgress`, …).
+
+### 15.3 Brand
+
+- **Logo:** purple location pin left of the "Spot-In" wordmark in the UI font (`Logo` in `kit.tsx`); tab
+  icon `src/app/icon.svg` and `apple-icon.png`.
+- **Mascot:** Spotin, a purple pin (#D89CF0 / #A322C3) with a face and round hands, used in the demo video;
+  only eyes and hands animate.
+- **Tagline:** "Temukan tempatnya, wujudkan acaranya!"
+
+### 15.4 Layout and key screens
+
+- **Navbar:** transparent over the home hero, solid elsewhere; role switch between organizer and venue with
+  a slide animation; notifications and account menu.
+- **Home:** interactive hero (`HeroStage`) with the search bar **Apa** (event types incl. "Apa saja") /
+  **Di mana** (regions) / **Kapan** (dates), then sections with two-way scroll animations (`ScrollFx`), how
+  a deal works, budget levels, catalog highlights.
+- **Search `/cari`:** compact filter bar (pills with popovers: price, capacity, type, more filters), list and
+  map, catalog venues of the area under the results.
+- **Space, catalog and event pages:** large photo header, facts grid, map, sticky action card.
+- **Booking workspace and payment:** progress strip (`BookingProgress`), panels per step, checkout-style
+  payment page (§8).
+- **Forms:** labels above fields, dropdowns for fixed lists (city, kecamatan, types), inline errors at the
+  top of the form (`Form`), no toasts.
+
+### 15.5 Accessibility
+
+WCAG 2.1 AA targets (PRD §8): contrast as in §15.2, every control labelled (dropdowns also carry
+`aria-label`), keyboard reachable, visible focus ring in brand purple, skip link, `axe` checks in the e2e
+run. Mobile-first for organizer, attendee and payment screens; venue dashboards target laptops.
 
 ---
 
-## 13. Testing strategy
+## 16. External connections and integrations
+
+No `docs/DEPENDENCIES.md` exists yet; this table is built from `src/adapters/*`, `src/server/google.ts`,
+`src/app/api/*`, `.env.example` and `docker-compose.yml`. *Why* and *when* are from code and PRD §10;
+Hosting is settled (Vercel + Supabase, Tokyo); the payment provider is still the simulator (Q22).
+
+| Integration | Direction | What (data) | Why (purpose) | Where (host / endpoint / zone) | When (trigger / frequency) | How (protocol + auth) |
+|---|---|---|---|---|---|---|
+| Payment provider — **simulator** (active) | in-process | Charge: booking reference + kind, amount, method, expiry → `SIM-` ref and test instructions; callback: event id, ref, status, amount | Sandbox deposit/balance (FR-M14-12/13) | Inside the app (`src/adapters/payments.ts`) | Organizer starts a payment; tester clicks paid/failed/expired | Function call; callback HMAC-SHA256 (`APP_SECRET`) verified by `handleCallback` |
+| Payment provider — **Xendit test mode** (not implemented) | outbound + inbound | Same as above | PRD §10 target for the pilot | ⚠️ none in code; `XENDIT_SECRET_KEY` only gates the pilot guard (`config.ts:43-48`) | — | ⚠️ Xendit authenticates callbacks with an `x-callback-token`, not the HMAC header the route checks (UNVERIFIABLE until built) |
+| Payment webhook route | inbound | JSON `CallbackPayload` | Provider callbacks | `POST /api/payments/webhook` (public) | Per provider event | HTTPS; `x-callback-signature` HMAC-SHA256 with `APP_SECRET`, constant-time compare; raw payload stored; dedupe on `(provider, event_id)` |
+| SMTP email provider | outbound | Recipient, subject, text/HTML body (names, booking refs, links; no ID or bank data) | Verification, magic links, invites, notifications, passes | `SMTP_URL` (⚠️ provider not chosen, Q21) | Each notification, inline after the outbox insert | SMTP via nodemailer, credentials in `SMTP_URL`; `EMAIL_DRIVER=outbox` stores only (dev/test/demo) |
+| Email bounces | inbound | Bounced address | Flag users with bad email (FR-M21-07) | ⚠️ `recordBounce()` exists but no route or job calls it | — | — |
+| S3-compatible object storage | outbound | Uploaded files (photos, proposals, attachments, compliance documents, problem photos, covers) and generated PDFs | File storage | `S3_ENDPOINT` / `S3_BUCKET` (MinIO in dev; ⚠️ provider Q21); `local` driver writes to disk | Upload, PDF generation, download | HTTPS REST with hand-rolled SigV4 (`S3_ACCESS_KEY`/`S3_SECRET_KEY`); users only reach files through `/api/files/[id]` signed, expiring URLs (HMAC, 1 h) |
+| ClamAV (clamd) | outbound | Full file bytes | Virus scan before storing (NFR security) | `CLAMD_HOST:CLAMD_PORT` (3310); `eicar` driver in dev/test checks only the EICAR string | Every upload | Raw TCP `zINSTREAM`, no auth — must stay on a private network ⚠️; timeout 30 s → upload refused |
+| Nominatim (OpenStreetMap) | outbound | Typed address + area + city, `countrycodes=id` | Coordinates for a property | `NOMINATIM_URL` (default public `nominatim.openstreetmap.org`) | Once per property save; ≤ 1 req/s per process; cached in `geocode_cache` | HTTPS GET, `User-Agent` from config, no key; 8 s timeout; failure → pin only |
+| OSM tile server | outbound from the **browser** | Tile requests (reveal map area viewed and client IP to the tile host) | Maps on search, space, property, event pages and pin picker | `MAP_TILE_URL` (default `tile.openstreetmap.org`) | Map views | HTTPS GET from Leaflet, no key; attribution shown. ⚠️ OSM's public tiles have a usage policy — confirm provider (PRD §10 says a free tile tier) |
+| Google OAuth / OIDC | outbound + inbound redirect | Auth code → access token → `sub`, email, `email_verified`, name | Optional sign-in (FR-M1-01) | `accounts.google.com`, `oauth2.googleapis.com`, `openidconnect.googleapis.com`; callback `/api/auth/google/callback` | User clicks "Masuk dengan Google" | OAuth 2.0 code flow, `state` cookie checked (constant time), `GOOGLE_CLIENT_ID`/`SECRET`; only existing or invited emails; hidden when not configured |
+| External scheduler | inbound | Empty POST | Run due jobs on hosts where the in-process ticker is not enough | `POST /api/cron/tick` | ⚠️ frequency not set (README: "hosts can also call") | `Authorization: Bearer $APP_SECRET` |
+| Uptime monitor | inbound | Health JSON (`ok`, `env`, `pilotMode`) | Availability alert (PRD §8) | `GET /api/health` | ⚠️ monitor not chosen | No auth |
+| Browser geolocation | browser only | Coordinates (with permission) | "Near me" search | Client side | User click | Browser permission; city filter fallback |
+| WhatsApp share link | outbound link only | Event title + URL in a `wa.me` link | Share event pages | `https://wa.me/?text=…` | User click | No API, no data sent by the server |
+| **Vercel** (hosting) | inbound HTTPS | All app traffic; serverless functions | Run the Next.js app | `spot-in-kapsel.vercel.app`, region `hnd1` (Tokyo) | Always | HTTPS; env vars in Vercel project settings |
+| **Supabase PostgreSQL** | outbound | All application data | Primary database | `ap-northeast-1` (Tokyo), session pooler | Every request | TLS (`sslmode=require`), credentials in `DATABASE_URL` |
+| **Supabase Storage** (S3 API) | outbound | Uploaded files and generated PDFs | File storage in production | Supabase S3 endpoint (`S3_ENDPOINT`) | Upload, PDF generation, download | SigV4 with `S3_ACCESS_KEY`/`S3_SECRET_KEY` |
+| **Vercel Cron / external scheduler** | inbound | Empty request | Run due jobs | `GET /api/cron/tick` | Daily (Vercel Hobby); every 5 min if an external scheduler is set | `Authorization: Bearer $CRON_SECRET` |
+| GitHub Actions CI | build time only | Source code | Lint, typecheck, tests, e2e, `pii-scan`, `npm audit`, gitleaks | GitHub-hosted runners | Push to `main`, every PR | GitHub; no runtime connection |
+
+---
+
+## 17. Financial risks and mitigation
+
+**Financial surface exists:** quotes and totals (`src/lib/quote-math.ts`), payment requests and sandbox
+payments (`src/server/bookings.ts`), receipts and credit notes, a double-entry ledger
+(`src/server/ledger.ts`), cancellations, refunds, problem adjustments and settlement
+(`src/server/lifecycle.ts`). In the pilot **no real money moves** (pilot guard refuses live keys,
+`src/lib/config.ts:38-49`, CONFIRMED), so every risk below is a **correctness and readiness** risk for the
+sandbox ledger and for Phase 2, when real money arrives. Each claim is tagged against the code.
+
+### Race Conditions
+
+| # | Risk | Guarantee & evidence | Tag |
+|---|---|---|---|
+| R1 | Two organizers accept quotes for the same dates at the same moment (double booking) | Booking-hold insert is inside the acceptance transaction and guarded by the `calendar_no_overlap` EXCLUDE constraint; the loser gets `quotes.datesJustTaken` (`001_core.sql:361`, `bookings.ts:54-93`). Tested: `tests/build2.test.ts:164-178` | CONFIRMED |
+| R2 | Two members accept the same quote twice | `SELECT … FOR UPDATE` on the quote inside the transaction and `bookings.quote_id UNIQUE` (`bookings.ts:55-56`, `004:50`) | CONFIRMED |
+| R3 | Concurrent tentative holds on the same dates | Same EXCLUDE constraint inside a transaction (`calendar.ts:200-213`); tested `tests/venue-side.test.ts:165-175` | CONFIRMED |
+| R4 | Confirmation evaluated twice (agreement and payment finishing together) | `maybeConfirm` locks the booking `FOR UPDATE` and only acts on `pending_agreement_and_deposit` (`bookings.ts:286-301`) | CONFIRMED |
+| R5 | Two members accept the agreement at the same time | `SELECT … FOR UPDATE` is issued on the pool **outside a transaction**, so the lock is released at once; the status check and the update are not atomic and the last write wins on `acceptances` (`bookings.ts:156-163`) | CONTRADICTED (the code intends a lock it does not get) |
+| R6 | Organizer starts payment twice (double click, or a second method) → two pending charges for one request, both can be paid | Reuse only when a pending charge with the **same method** exists, checked outside a transaction; no unique constraint on open payments per request. `paymentSucceeded` guards per payment, not per request, so a second paid charge posts a second ledger inflow and a second receipt (`bookings.ts:186-193, 235-240`). `reconcile()` would then report `paid_above_quote` | CONTRADICTED (duplicate payment per request is possible) |
+| R7 | Organizer and venue cancel at the same time, or a cancel is double-submitted | Status is checked before the transaction; `closeBooking` updates without a `WHERE status …` guard, so both transactions can post refunds and ledger entries (`lifecycle.ts:403-410, 430-448, 454-467`) | CONTRADICTED (no idempotency guard) |
+| R8 | Release job and problem resolution run together | Release uses `UPDATE … WHERE status IN ('post_event_window','on_hold') RETURNING` inside the transaction, so it posts once (`lifecycle.ts:257-259`). `resolveProblem` updates the problem without `AND status = 'open'` (`lifecycle.ts:199-206`), so a double resolve can record two adjustments | CONFIRMED for release / CONTRADICTED for resolve |
+| R9 | Registrations exceed capacity | `UPDATE event_sessions SET taken = taken + 1 WHERE taken < capacity` + `CHECK (taken <= capacity)` (`event-pages.ts:296-305`, `005:95`); tested `tests/build3.test.ts:302-307`. Attendee and organizer cancelling the same registration together can decrement `taken` twice (no status guard in `cancelRegistrationTx`, `event-pages.ts:399-403, 423-431`) | CONFIRMED / minor gap |
+| R10 | Enquiry limits bypassed by parallel sends | `pg_advisory_xact_lock` per organizer org inside the transaction (`enquiries.ts:198-201`) | CONFIRMED |
+
+**Consistency model:** PostgreSQL default isolation (READ COMMITTED — no isolation level is set in
+`src/lib/db.ts`), with correctness relying on row locks, conditional updates and constraints. ⚠️ Owner to
+confirm whether R5–R8 are accepted for the pilot or fixed before PR #6 merges (open question 6).
+
+### Failure Models
+
+- **Idempotency:**
+  - Webhooks: raw insert `ON CONFLICT (provider, event_id) DO NOTHING`; duplicates return `duplicate`
+    (`bookings.ts:212-217`, `004:139`); tested `tests/build2.test.ts:215-228` — CONFIRMED.
+  - Payment success: `UPDATE payments … WHERE status IN ('pending','expired') RETURNING` — applying the same
+    payment twice is a no-op (`bookings.ts:235-236`) — CONFIRMED.
+  - Lapse and release: guarded `UPDATE … WHERE status …` (`bookings.ts:343`, `lifecycle.ts:258`) — CONFIRMED.
+  - Balance request: `ON CONFLICT (booking_id, kind) DO NOTHING` (`bookings.ts:417-421`) — CONFIRMED.
+  - Jobs: scheduling upserts on `unique_key`; handlers check state first, so a re-run is harmless
+    (`lib/jobs.ts:25-29`). Note the upsert also **re-arms a job that already ran** (`status = 'pending'`) —
+    safe today only because handlers are state-guarded.
+  - Cancellation and problem resolution: **not idempotent** (R7, R8) — CONTRADICTED.
+  - Webhook processing is **not atomic with the dedupe insert**: if processing fails after the insert, the
+    retry is treated as a duplicate and the payment is never applied (`bookings.ts:212-229`) — gap.
+  - The callback `amount` is not compared with the stored payment amount (`bookings.ts:218-220`) —
+    acceptable for the simulator, ⚠️ required before a real provider.
+- **Retry:** jobs retry after 60 s up to 3 attempts, then `failed` (`lib/jobs.ts:56-62`); agreement PDF
+  generation retries by job and alerts Admins after 3 failures (`bookings.ts:128-131`) — CONFIRMED. No
+  retry for emails, receipt/statement PDFs or unprocessed webhooks; no reaper for jobs stuck in `running` —
+  ⚠️ gaps.
+- **Compensation / rollback:** every money mutation runs in one database transaction (accept, payment,
+  lapse, cancellation, release) — CONFIRMED. Business compensation is **append-only**: refunds are new
+  `refunds <- held` entries plus credit notes that reference the original receipt; ledger rows can never be
+  updated or deleted (trigger `ledger_append_only`, `004:176`) — CONFIRMED. A late deposit on taken dates is
+  refunded automatically (`bookings.ts:385-404`) — CONFIRMED.
+- **Recovery strategy:** reconciliation per booking — ledger inflow = paid payments, ledger refunds =
+  refunded, receipts − credit notes = paid − refunded, paid ≤ quote total (`ledger.ts:41-61`) — CONFIRMED,
+  shown to both sides and on the Admin ledger page. Note: the `ledger_unbalanced` check (sum of all account
+  balances = 0) **can never fail**, because each row adds `+amount` and `−amount`; it gives no protection.
+  ⚠️ No automated alert on reconciliation failure (PRD §8 asks for one).
+
+### Duplicate Transaction Detection
+
+- **Detection mechanism:**
+  - Provider events: `UNIQUE (provider, event_id)` on `payment_webhooks` — CONFIRMED.
+  - Provider charges: `UNIQUE provider_ref` on `payments` — CONFIRMED.
+  - Booking per quote: `UNIQUE quote_id` — CONFIRMED.
+  - One request per kind per booking: `UNIQUE (booking_id, kind)` — CONFIRMED.
+  - Double booking of dates: EXCLUDE constraint — CONFIRMED.
+  - One registration per (session, email), one pass per registration — CONFIRMED.
+  - Ledger: **no uniqueness** on `(ref_type, ref_id)`; duplicates are prevented only by the callers'
+    guards — R6 and R7 show where that fails — CONTRADICTED for "a payment is recorded once" across
+    charges.
+- **Transaction identifiers:** booking reference `BK-nnnn` and receipt numbers `INV-XXXX-YYYYMM-nnnnn` from
+  `receipt_counters` upserted inside the same transaction (gap-free per issuer) — CONFIRMED; provider
+  reference `SIM-<uuid>`; provider event id `evt-<uuid>`; pass number `P-<booking>-<n>`; ledger rows carry
+  `ref_type` + `ref_id` (payment id). There is no request-level idempotency key on server actions
+  (⚠️ consider one for `startPayment` and cancellations).
+
+### API Security
+
+There is **no `docs/SECURITY.md`** to cross-reference yet (⚠️ run `project-documenter`). Design-review
+summary from code:
+
+- **Authentication / login:** email + password (argon2, `@node-rs/argon2`), email magic link, optional
+  Google OAuth (consumer accounts, `state` cookie verified); 256-bit random session token stored as SHA-256;
+  httpOnly SameSite=Lax cookie, `secure` on https; idle revocation; password reset revokes all sessions.
+  Admin pages require TOTP enrolled and passed per session. ⚠️ **Not Apps Gateway SSO or Company Google
+  OAuth** — compliance gap to decide (open question 3).
+- **Authorization model:** role tables per org kind (`src/lib/permissions.ts:10-38`) checked server-side
+  in every service; records outside the user's orgs raise a non-revealing `PermissionError`; booking access
+  only for the two orgs on it (`bookings.ts:135-144`). ⚠️ **Gap:** `resolveProblemAction` uses the normal
+  session and `requireAdmin()`, which checks `is_admin` but **not** TOTP, so an admin session that has not
+  passed 2FA can resolve problems and record money adjustments (`src/web/actions/after.ts:75-81`,
+  `src/server/access.ts:48-51`). Other admin actions go through `requireAdminPage()` — CONFIRMED.
+- **Machine endpoints:** webhook HMAC + dedupe; cron Bearer `APP_SECRET`; signed, expiring file URLs.
+  `APP_SECRET` is one key for cookies-adjacent HMACs, file URLs, webhook signatures and the cron token
+  (domain-separated by prefix) ⚠️ consider separate secrets before Phase 2.
+- **Abuse controls:** PostgreSQL fixed-window rate limits on sign-up, login, magic link, password reset,
+  TOTP, messages, reports, enquiries, registration and contact (`src/lib/rate-limit.ts`); IP-based limits
+  trust the first `X-Forwarded-For` value (`src/web/session.ts:15-18`) — ⚠️ only safe behind a proxy that
+  overwrites it. No rate limit on `/api/payments/webhook`.
+- **Encryption & sensitive data:** HTTPS is required by PRD §8 but depends on the host (Q21, UNVERIFIABLE);
+  encryption at rest depends on the DB/storage provider (UNVERIFIABLE); `users.totp_secret` is stored in
+  plain text (⚠️). Data rule: no columns for ID, NIK, NPWP, NIB, bank or card numbers, checked by
+  `npm run pii-scan` in CI; contact details masked in messages before confirmation; phones revealed only
+  after confirmation; attendee CSV export Owner-only and logged; uploads virus-scanned, type-sniffed and
+  served only by signed URL. Security headers: `X-Content-Type-Options`, `X-Frame-Options: DENY`,
+  `Referrer-Policy`, `Permissions-Policy` (`next.config.ts:9-20`); ⚠️ no Content-Security-Policy.
+- **Compliance:** UU PDP pilot measures — consent records with versions, pilot notice naming host and
+  country (settings `pilot_hosting_provider` / `_country` still "(diisi sebelum pilot)"), data export
+  (`/api/akun/ekspor`), account deletion, pilot deletion job and runbook ([`docs/pilot-deletion.md`](pilot-deletion.md)).
+  Open: PSE registration (Q19), supervisor review of the pilot terms (Q25). CI runs `npm audit` and gitleaks.
+
+---
+
+## 18. Testing strategy
 
 | Level | Tool | What it covers |
 |---|---|---|
 | Unit | Vitest (`tests/unit-core.test.ts`) | Business days (PRD example, holidays, time zones, release past a holiday), formatting, half-up money and the worked example, quote math and payment plan edge cases (balance issued immediately, full payment inside the balance window), masking string table (AC-M9/M10-5), permission matrix vs PRD tables, pilot guard. |
-| Integration | Vitest on a real PostGIS database (`spotin_test`) | Service functions end to end with real SQL: accounts and orgs, listings and verification, calendar and concurrent holds, search (typo, synonyms, availability, distance), enquiries and deadlines on the app clock, messaging, admin, catalog completeness, PII scan, deletion job. Build 2 adds `tests/build2.test.ts`: AC-M12-1…5, AC-M2-4, AC-M6-2 (two simultaneous acceptances), AC-M13-1, AC-M14-1/2, AC-M15/M16-1/2, reconciliation tamper test, fee change, event-changed quotes, comparison. |
-| End to end | Playwright + axe (`e2e/`) | Demo scripts against a production build and the demo seed. **D1** (venue onboarding) and **D2** (search and enquiry) are on `main` and run in CI. **D3** (quote → approval → revision → comparison PDF → accept) and **D4** (backup quote, agreement, deposit, confirmed, lapse via demo clock) are being written on `build-2`. **D5–D7** come with Build 3. |
+| Integration | Vitest on a real PostGIS database (`spotin_test`) | Service functions end to end with real SQL: accounts and orgs, listings and verification, calendar and concurrent holds, search (typo, synonyms, availability, distance), enquiries and deadlines on the app clock, messaging, admin, catalog completeness, PII scan, deletion job. Also `tests/build2.test.ts` (incl. payment channels and `INV-` numbers), `build3.test.ts`, `organizer-side`, `venue-side` (Jakarta-only city/kecamatan, WIB), `public-registration`, `catalog-import`, `maps-link`, `storage-url`: AC-M12-1…5, AC-M2-4, AC-M6-2 (two simultaneous acceptances), AC-M13-1, AC-M14-1/2, AC-M15/M16-1/2, reconciliation tamper test, fee change, event-changed quotes, comparison. |
+| End to end | Playwright + axe (`e2e/`) | Demo scripts against a production build and the demo seed. All seven scenarios run in CI: **D1** venue onboarding (now picking city and kecamatan from dropdowns), **D2** search and enquiry, **D3** quote → approval → revision → comparison PDF → accept, **D4** backup quote, agreement, deposit on the checkout page, confirmed, lapse via demo clock, **D5** documents, balance (QRIS), event page, registrations, check-in, **D6** post-event window and release, **D7** cancellations. The suite pins the app clock to 6 Nov 2026. |
 | Data safety | `npm run pii-scan` | Runs in CI on the e2e database after D1/D2. |
 | Performance | `npm run perf:search` | p50/p95 on the 5,000-space seed. |
 
@@ -751,80 +2579,108 @@ Rules (`AGENTS.md`, PRD §13): a requirement is **done** only when all its accep
 
 ---
 
-## 14. Build plan status
+## 19. Build status
 
-PRD §14 defines three builds. Status on 6 November 2026, from `docs/features.json` and the code:
-
-| Build | Scope (PRD §14) | Status |
+| Milestone | Scope | Status |
 |---|---|---|
-| **Build 1 — listings and enquiries** | M1–M10, M24 basics, M25 catalog, M38 invite-only and consent | **Done**, merged to `main` (PR #1). D1 and D2 pass in CI. 67 requirements are `done` in `features.json`. 35 are `in_progress`: mostly Build 1 requirements whose acceptance criteria also need bookings (e.g. FR-M6-05/06/07, FR-M9-09/10, FR-M10-03 after confirmation, FR-M1-05 phone reveal) or Build 2 parts (FR-M38-01 watermarks, FR-M38-10 demo clock, FR-M24-05 ledger view). UI mock-ups merged (PR #2). |
-| **Build 2 — quote to confirmed** | M12 incl. backup quotes, M13, M14 sandbox, M15/M16 ledger and receipts, M21, M38 watermarks and demo clock | **In progress** on branch `build-2` (not merged): migration 004, services `quotes.ts`, `bookings.ts`, `ledger.ts`, `documents.ts`, the payment adapter, `pdf.ts`, `quote-math.ts`, screens for the quote builder, quote view, comparison, booking workspace, payment page and Admin ledger, integration tests, and D3/D4 e2e specs being written. `features.json` has not been updated yet (M12–M16 still `not_started`). Exit criteria: D3 and D4 pass; ledger reconciliation clean. |
-| **Build 3 — event and after** | M17, M18, M28/M30/M31/M32/M36, M22, M26, post-event window and release | **Planned.** Not started. Exit: D5–D7 and all §13.2 criteria pass. |
-| Pilot, course demo, pilot end | PRD §14 | Not started; depend on Q19–Q25. |
+| **Build 1 — listings and enquiries** | M1–M10, M24 basics, M25, M38 invite-only and consent | Done (PR #1); D1, D2 pass |
+| **Build 2 — quote to confirmed** | M12 incl. backup quotes, M13, M14, M15/M16, M21, watermarks, demo clock | Done (PR #4); D3, D4 pass |
+| **Build 3 — event and after** | M17, M18, M28/M30/M31/M32/M36, M22, M26, post-event window and release | Done (PR #6); D5–D7 pass |
+| **Review fixes** | Concurrency and money-safety findings from the November architecture review | Done (PR #9, migration 006) |
+| **Hosting** | Supabase + Vercel, cron route, open registration | Done (PR #11, #12); live |
+| **UI v2 and additions** | Peerspace redesign, home search flow, catalog with floor plans and photos, Jelajah acara, Nego harga, Google sign-in, Maps-link pin, photo resizing | Done on `main` (27 Nov) |
+| **Jakarta + WIB + checkout** | City/kecamatan dropdowns, WIB only, checkout-style payment page, `INV-` receipts | Branch `fitur/jakarta-wib-pembayaran`; unit/integration tests and D1–D7 pass |
 
-Deviations from `docs/build-1-plan.md` (stack choices made during Build 1): postgres.js with raw SQL instead of Drizzle; an own session/auth layer instead of Auth.js; a PostgreSQL `jobs` table on the app clock instead of pg-boss. The plan's intent (Postgres-only, adapters, app clock) is unchanged.
+Requirement status per FR is in `docs/features.json` (PRD v1.3: 204 entries). M40 catalog and M41 UI are
+`in_progress` until they have automated checks beyond the catalog-import unit test.
 
 ---
 
-## 15. Risks, known gaps and open questions
+## 20. Review checklist
 
-### 15.1 Technical risks
+Status mirror: ticked only where the content exists in this document.
+
+### Architecture
+- [x] Product overview provided
+- [x] Objectives / goals stated (from PRD §3.1; owner confirmation pending)
+- [x] Business workflow diagram included
+- [x] Component diagram included
+- [x] Deployment diagram included (access/trust boundary: who, from where, network-only vs public, login) — zones for DB/storage/ClamAV are assumptions until Q21
+- [x] Sequence diagrams included for major use cases (B1–B8, demo scenarios D1–D7)
+- [x] System boundaries clearly defined
+- [x] Role-based access differences shown where they exist
+- [x] All Mermaid diagrams parse locally (mmdc 11.16.0)
+
+### Data & Integrations
+- [x] Database schema documented (fields, types, descriptions) — descriptions inferred, owner confirmation pending
+- [x] Transaction flow documented
+- [x] Queue / data-store architecture documented
+- [ ] Transaction ownership defined — inferred per module; not owner-confirmed
+- [x] External connections documented (direction, purpose, protocol, auth)
+- [x] Upstream / downstream dependencies listed
+
+### Financial Risk Assessment
+- [x] Race conditions identified
+- [x] Failure models documented (idempotency / retry / compensation)
+- [x] Duplicate-transaction prevention documented
+- [ ] Recovery strategy documented — reconciliation exists; backups, stuck-job and webhook re-processing, and alerting are open
+
+### Security
+- [ ] API security reviewed (cross-referenced to SECURITY.md) — summary written from code; `docs/SECURITY.md` does not exist
+- [x] Authentication documented
+- [x] Authorization documented
+- [x] Sensitive-data handling documented
+
+**Outstanding work:** owner confirmation of ownership and descriptions; a `docs/SECURITY.md`; a recovery plan
+(backups, stuck jobs, webhook re-processing, alerts); decisions on the open questions below.
+
+---
+
+## 21. Risks, known gaps and open questions
+
+### 21.1 Technical risks
 
 | Risk | Mitigation |
 |---|---|
-| Jobs don't run on a host that sleeps idle processes (free tiers) | External scheduler calls `POST /api/cron/tick`; handlers re-check state and tolerate running late; expired holds are also released lazily before every conflict check. |
-| Long single-threaded `tick()` loop under many due jobs (e.g. after a big demo-clock jump) | Bounded batch (200 per tick, 1000 after a clock move); `skip locked` allows parallel tickers. Acceptable at pilot scale. |
-| Work after the main transaction (notifications, job scheduling, agreement rendering, receipt PDF) is not atomic with it | Each step is idempotent and re-checks status; the agreement has a `generating` state with retries; receipt PDF failure is logged and the receipt row still exists. A transactional outbox is the Phase 2 option. |
-| Free-tier limits (tiles, Nominatim, email quota) on demo day | Geocode once and cache; pin is the source of truth; outbox driver for the demo; recorded fallback video (PRD §15.1). |
-| A real payment key configured by mistake | The pilot guard refuses to start (§11.3). |
-| JS number precision on money | Amounts are checked as safe integers; multiplication and division use `BigInt`. Pilot amounts are far below 2^53. |
+| Vercel Hobby cron runs once a day, so deadline jobs can run late | External scheduler every 5 minutes on `/api/cron/tick` (`docs/ops/database.md`) |
+| Supabase free tier pauses an idle project | Keep the uptime monitor on `/api/health`; check before the demo |
+| Free-tier quotas (OSM tiles, Nominatim, email) | Geocode once on save and cache; pin is the source of truth; check quotas before the demo |
+| Users read the checkout page as a real payment | "Mode uji" line on the payment page, PILOT watermark and "bukan faktur pajak" on every receipt PDF, booking-flow banner, pilot notice at sign-up |
+| Two copies of the code (org repo and personal mirror for Vercel) drift apart | Push to both after every merge; the org repo is the source of truth |
 
-### 15.2 Known gaps in the Build 2 code (to fix or decide before merge)
+### 21.2 Known gaps
 
-Found while writing this document; each is a small change or a PRD question, not a redesign.
+1. Properties saved before v1.3 can still hold a non-DKI city or another time zone until they are saved again; a one-off data fix can normalise them.
+2. Receipts issued before v1.3 keep `PILOT-…` numbers; new ones use `INV-…`. Both are valid in reconciliation.
+3. No Xendit/Midtrans test-mode driver yet; the simulator is the only provider (§8.3).
+4. M40 catalog and M41 UI have no automated acceptance tests beyond the catalog import and the axe checks.
+5. Email bounces: `recordBounce()` exists but nothing calls it (§16).
 
-1. **PPN account in the ledger.** FR-M16-07 lists "PPN collected" as a ledger account; the ledger has no such account yet. PPN is visible on quotes and receipts but not as its own ledger balance.
-2. **Time zone in payment notifications.** Balance-due, reminder and extension notifications format the due time in `Asia/Jakarta` instead of the property's time zone (FR-M25-02 requires the property zone and label).
-3. **Hard-coded receipt line labels** in `src/server/bookings.ts` instead of catalog keys (FR-M25-05; §9).
-4. **Agreement-outage deadline extension.** §12.3 extends the deadline by the outage (max 24 h, logged) when agreement generation fails; the code retries and alerts Admins after 3 failures but does not extend the deposit deadline.
-5. **Xendit test mode.** Only the simulator exists; `payments()` always returns it. FR-M14-13 allows this when test-mode access is not available (Q22).
-6. **Watermark test for every document type** (AC-M38-1): currently checked for quote and agreement PDFs only.
-7. **`features.json`** has not been updated for Build 2 requirements yet; it must be after D3/D4 pass.
-8. **Webhook provider name** is fixed to `simulator` in `handleCallback()`; a real provider adapter will need to pass its own name and signature scheme.
+### 21.3 Open questions
 
-### 15.3 Open questions for the PRD owner
-
-| # | Question | Current behaviour |
+| # | Question | Owner |
 |---|---|---|
-| D1 | The approval threshold compares the quote's **venue total (incl. PPN)**. FR-M2-06 says "total". Is that the intended figure? | Venue total |
-| D2 | Quote validity and tentative holds run for N × 24 hours from the moment they are sent or placed, not to the end of a local day. Should they end at 23:59 property time like payment deadlines? | N × 24 h |
-| D3 | When an Owner sends a quote at or above the threshold, the code records the Owner as approver and sends it directly (no `approved` step). Is that acceptable for AC-M2-4 and the audit trail? | Direct send, approval recorded |
-| D4 | One receipt per payment is issued in the venue's number series, with the Spot-In fee as a separate line. PRD §9.1 lists a receipt issuer of `venue` or `spot_in`. Should the fee get its own Spot-In receipt? | One receipt, separate fee line |
-| D5 | Should reconciliation also check that the ledger matches the quote's split between venue part and Spot-In fee once release exists (Build 3)? | Totals only |
+| Q27 | With open registration in production, is PSE Lingkup Privat registration needed? | Course supervisor |
+| Q22 | Get Xendit (or Midtrans) test-mode access, or stay on the simulator? | Team (Eng) |
+| Q23 | Pilot deletion date and who runs the deletion job | Team |
 
-PRD-level open questions that affect engineering: **Q21** (hosting provider, region, email service — needed for the pilot notice and SMTP/S3 drivers), **Q22** (Xendit test mode or simulator), **Q23** (pilot deletion date — setting `pilot_deletion_date`, default 2027-03-31), **Q19** (PSE registration).
+Open questions from the November review that are now settled: hosting (Supabase + Vercel, Tokyo), registration
+mode (open), event discovery (opt-in), time zones (WIB only), search area (Jakarta only, former Q26).
 
 ---
 
 ## Appendix: code map
 
-| Path | Contents |
+| Path | What |
 |---|---|
-| `src/lib/config.ts` | Env schema, pilot guard, environments (`development`, `test`, `demo`, `pilot`) |
-| `src/lib/db.ts` | postgres.js pool, `num()` |
-| `src/lib/clock.ts` | Application clock and demo offset |
-| `src/lib/business-days.ts`, `time.ts`, `holidays.ts` | Business days, time zones, holiday loading |
-| `src/lib/money.ts`, `quote-math.ts`, `pricing.ts` | Integer Rupiah, quote totals and payment plan, rate-card pricing and quick estimate |
-| `src/lib/permissions.ts` | Role matrix and error types |
-| `src/lib/jobs.ts` | Job queue; handlers registered in `src/server/jobs.ts` |
-| `src/lib/pdf.ts` | PDF renderer with PILOT watermark |
-| `src/lib/masking.ts` | Contact masking |
-| `src/lib/settings.ts` | Admin settings and pilot defaults |
-| `src/lib/audit.ts`, `rate-limit.ts`, `tokens.ts`, `i18n.ts` | Audit logs, rate limits, tokens/HMAC, catalog |
-| `src/server/*` | Domain services (see §2.2) |
-| `src/adapters/*` | Payments, email, storage, scanner, geocoder |
-| `src/web/*` | Session, server actions, `run()` |
-| `src/app/api/*` | Files, documents, account export, payment webhook, cron tick, Google OAuth, message poll, health |
-| `db/migrations/*` | Schema, reference data, search document |
-| `scripts/*` | Migrate, seed (demo and perf), tick, PII scan, search perf, pilot deletion, catalog keys |
-| `tests/*`, `e2e/*` | Vitest and Playwright suites |
+| `src/app/` | Pages (App Router): `/` home, `/cari` search, `/ruang/[id]` space, `/katalog` catalog, `/jelajah` events, `/acara` organizer events, `/enquiry`, `/pemesanan/[id]` booking workspace and `/bayar` payment, `/e/[slug]` event pages, `/kartu` passes, `/venue/*` venue dashboard, `/organizer/*`, `/admin/*`, auth pages (`/daftar`, `/masuk`, `/verifikasi`, …), `/api/*` (documents, files, payments webhook, cron tick, health, Google callback) |
+| `src/components/` | UI: `kit.tsx` building blocks, `ui/*` shadcn components, `HeroStage`, `FilterPopovers`, `MapPicker`, `JakartaCitySelect`, `PayMethodPicker`, `BookingFlowBanner`, `Form` |
+| `src/server/` | Services: `accounts`, `orgs`, `admin`, `listings`, `calendar`, `search`, `catalog`, `enquiries`, `quotes`, `bookings`, `ledger`, `lifecycle`, `documents`, `event-pages`, `dashboards`, `notify`, `google` |
+| `src/lib/` | Config and pilot guard, DB, clock, business days, `time.ts`, `jakarta.ts`, `regions.ts`, money and quote math, permissions, i18n, PDF, jobs, audit, rate limits |
+| `src/adapters/` | `payments.ts` (simulator + channels), `email.ts`, `storage.ts` (local / S3), `scanner.ts` (ClamAV / EICAR), `geocoder.ts` (Nominatim / fake) |
+| `src/web/` | Server actions, session helpers |
+| `db/migrations/` | `001`–`008` |
+| `messages/id.json` | Every UI string (Bahasa Indonesia) |
+| `scripts/` | migrate, seed, seed-perf, perf-search, tick, pii-scan, pilot-delete, import-catalog, demo-photos, local-db.sh |
+| `tests/`, `e2e/` | Vitest integration/unit; Playwright D1–D7 |
+| `data/katalog/`, `public/denah/`, `public/katalog-foto/` | Catalog source CSV, floor plans, credited photos |
