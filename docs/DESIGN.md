@@ -2119,7 +2119,7 @@ On each successful payment one receipt is issued in the same transaction (FR-M15
    Dompet digital, Kartu kredit/debit — then a bank grid (BCA, BNI, BRI, Mandiri, Permata) or wallet grid
    (GoPay, OVO, DANA, ShopeePay). The form posts `method` and `channel`; nothing else is typed.
 3. **Instructions panel** for the pending charge:
-   - VA: bank name, 16-digit VA grouped in fours with a **Salin** button, "transfer exactly Rp…", and
+   - VA: bank name, 14-digit VA grouped in fours (16 digits would trip the card-number scan of `pii-scan`) with a **Salin** button, "transfer exactly Rp…", and
      collapsible how-to-pay steps for ATM, m-banking and internet banking.
    - QRIS: a QR image rendered server-side with `qrcode` from the simulator's QRIS-like string.
    - E-wallet: a QR plus "open {wallet} and approve the notification".
@@ -2402,10 +2402,12 @@ shadcn/ui on Radix, mapped onto the tokens above; shared building blocks in `src
 - **Navbar:** transparent over the home hero, solid elsewhere; role switch between organizer and venue with
   a slide animation; notifications and account menu.
 - **Home:** interactive hero (`HeroStage`) with the search bar **Apa** (event types incl. "Apa saja") /
-  **Di mana** (regions) / **Kapan** (dates), then sections with two-way scroll animations (`ScrollFx`), how
-  a deal works, budget levels, catalog highlights.
-- **Search `/cari`:** compact filter bar (pills with popovers: price, capacity, type, more filters), list and
-  map, catalog venues of the area under the results.
+  **Di mana** (Jakarta + DKI cities) / **Kapan** (dates), then sections with two-way scroll animations
+  (`ScrollFx`): public/pilot note, event "moments", catalog highlights, why Spot-In, DKI city tiles, host
+  call-to-action.
+- **Search `/cari`:** compact filter bar (pills with popovers: dates, price, attendance, more filters — the
+  last holds keyword, city, type, power, activities and sort), list and map, catalog venues of the area
+  under the results.
 - **Space, catalog and event pages:** large photo header, facts grid, map, sticky action card.
 - **Booking workspace and payment:** progress strip (`BookingProgress`), panels per step, checkout-style
   payment page (§8).

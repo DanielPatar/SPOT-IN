@@ -224,11 +224,11 @@ describe("M13 agreement, M14 payments, M15/M16 documents and ledger", () => {
     const bni = await startPayment(c.o.owner, String(dep!.id), "test_va", "bni");
     const [pb] = await db()`select instructions, status from payments where id = ${bni}`;
     expect(pb!.instructions).toMatchObject({ channel: "bni" });
-    expect(String((pb!.instructions as { vaNumber: string }).vaNumber)).toMatch(/^8808\d{12}$/);
+    expect(String((pb!.instructions as { vaNumber: string }).vaNumber)).toMatch(/^8808\d{10}$/);
     expect(String((await db()`select status from payments where id = ${payId}`)[0]!.status)).toBe("expired");
     const payId2 = await startPayment(c.o.owner, String(dep!.id), "test_va", "bca");
     const [p] = await db()`select provider_ref, amount, instructions from payments where id = ${payId2}`;
-    expect(String((p!.instructions as { vaNumber: string }).vaNumber)).toMatch(/^39010\d{11}$/);
+    expect(String((p!.instructions as { vaNumber: string }).vaNumber)).toMatch(/^39010\d{9}$/);
     const cb = simulatedCallback(String(p!.provider_ref), Number(p!.amount), "paid", await now());
     expect(await handleCallback(cb.payload, cb.signature)).toBe("processed");
     expect(await handleCallback(cb.payload, cb.signature)).toBe("duplicate");

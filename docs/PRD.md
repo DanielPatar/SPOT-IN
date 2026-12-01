@@ -756,8 +756,8 @@ Detailed v1.1 wording of these requirements is in `docs/archive/PRD-v1.1.md` (sa
 |---|---|
 | FR-M41-01 | Layout follows Peerspace: white canvas, large photography, near-black text, one purple action colour (`#5b2bd8`, hover `#4a1fbf`, soft `#efe9fd`), Plus Jakarta Sans. |
 | FR-M41-02 | Logo: a purple location-pin symbol left of the "Spot-In" wordmark; browser tab icon uses the pin. Mascot **Spotin** (purple pin with face and hands) narrates the demo video. |
-| FR-M41-03 | Home: transparent navbar over an interactive hero with the search bar **Apa** (event type, incl. "Apa saja") / **Di mana** (regions) / **Kapan** (dates) before the results list; two-way scroll animations; role switch between organizer and venue with a slide animation. |
-| FR-M41-04 | Search results: compact filter bar (price, capacity, type, more filters), list and map side by side. |
+| FR-M41-03 | Home: transparent navbar over an interactive hero with the search bar **Apa** (event type, incl. "Apa saja") / **Di mana** (Jakarta and the DKI cities) / **Kapan** (dates) before the results list; two-way scroll animations; role switch between organizer and venue with a slide animation. |
+| FR-M41-04 | Search results: compact filter bar (dates, price, attendance, more filters), list and map. |
 | FR-M41-05 | Forms use dropdowns wherever the answer comes from a fixed list (city, kecamatan, space type, event type). |
 | FR-M41-06 | Accessibility targets from §8 apply unchanged (WCAG 2.1 AA contrast, keyboard use, labels). |
 
