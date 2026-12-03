@@ -1578,8 +1578,10 @@
       "accepted": "Penawaran diterima",
       "agreement": "Perjanjian disetujui",
       "deposit": "Uang muka dibayar",
+      "fullPaid": "Pembayaran penuh dibayar",
       "confirmed": "Terkonfirmasi",
       "balance": "Pelunasan",
+      "noBalance": "Lunas",
       "event": "Acara",
       "settled": "Penyelesaian"
     }
@@ -1633,7 +1635,9 @@
       "balance": "Pelunasan",
       "full": "Pembayaran penuh"
     },
-    "notOpen": "Tagihan ini sudah dibayar atau tidak berlaku lagi."
+    "notOpen": "Tagihan ini sudah dibayar atau tidak berlaku lagi.",
+    "deadlinePassed": "Batas waktu pembayaran ini sudah lewat, jadi pemesanan akan dibatalkan otomatis. Hubungi pengelola bila ingin mengajukan ulang.",
+    "instructionsExpired": "Instruksi pembayaran ini sudah kedaluwarsa. Pilih metode lagi untuk membuat instruksi baru."
   },
   "quote": {
     "rentalAndAddOns": "Sewa dan layanan tambahan",
@@ -1725,6 +1729,8 @@
     "toWorkspace": "Kembali ke pemesanan",
     "closedTitle": "Tagihan ini tidak bisa dibayar lagi",
     "closedBody": "Tagihan sudah dibatalkan atau kedaluwarsa. Lihat status terbaru di halaman pemesanan.",
+    "lateTitle": "Batas waktu pembayaran sudah lewat",
+    "lateBody": "Tagihan ini jatuh tempo {at} dan tidak bisa dibayar lagi. Pemesanan akan dibatalkan otomatis dan tanggalnya dilepas. Hubungi pengelola bila ingin mengajukan ulang.",
     "failedTitle": "Pembayaran gagal",
     "failedBody": "Tidak ada uang yang terpotong. Coba lagi dengan cara yang sama atau pilih cara lain.",
     "expiredTitle": "Instruksi pembayaran kedaluwarsa",

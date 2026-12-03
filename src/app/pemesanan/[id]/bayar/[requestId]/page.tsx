@@ -13,6 +13,8 @@ import { isTestMode } from "@/adapters/payments";
 import { Form, Submit } from "@/components/Form";
 import { MoneyRow, Notice, PageTitle, Panel, Status } from "@/components/kit";
 import { PayMethodPicker, CopyButton } from "@/components/PayMethodPicker";
+import { AutoRefresh } from "@/components/AutoRefresh";
+import { now } from "@/lib/clock";
 import { simulatePaymentAction, startPaymentAction } from "@/web/actions/booking";
 
 /**
@@ -49,6 +51,8 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   const test = isTestMode();
   const kind = t(`payments.kinds.${String(r.kind)}`);
   const ref = String(booking.reference);
+  // Deposit or full payment past its deadline: the booking lapses at the next deadline job (startPayment refuses too).
+  const late = r.status === "open" && r.kind !== "balance" && new Date(r.due_at as Date) <= (await now());
 
   if (r.status === "paid") {
     const [receipt] = await db()`select id, number from receipts where booking_id = ${id} and kind = 'receipt' and payment_id in (select id from payments where request_id = ${requestId}) order by created_at desc limit 1`;
@@ -123,6 +127,8 @@ export default async function PayPage({ params, searchParams }: { params: Promis
 
       {r.status !== "open" ? (
         <Notice tone="danger" title={t("pay.closedTitle")}>{t("pay.closedBody")}</Notice>
+      ) : late ? (
+        <Notice tone="danger" title={t("pay.lateTitle")}>{t("pay.lateBody", { at: formatDateTime(r.due_at as Date, tz) })}</Notice>
       ) : (
         <>
           {status === "failed" ? <Notice tone="danger" className="mb-4" title={t("pay.failedTitle")}>{t("pay.failedBody")}</Notice> : null}
@@ -181,6 +187,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
               ) : null}
 
               <p className="small muted">{t("pay.pendingHint", { at: formatDateTime(p.expires_at as Date, tz) })}</p>
+              <AutoRefresh />
 
               {test ? (
                 <div className="mt-3 grid gap-3">

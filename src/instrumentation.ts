@@ -4,6 +4,9 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.APP_ENV === "test" || process.env.DISABLE_JOB_TICKER === "1") return;
+  // Serverless instances are frozen between requests, so an in-process ticker only holds database
+  // connections; Vercel Cron calls /api/cron/tick instead.
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) return;
   const { tick } = await import("@/lib/jobs");
   const { scheduleDailyAdminReminder } = await import("@/server/admin");
   const { now } = await import("@/lib/clock");

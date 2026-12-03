@@ -499,7 +499,13 @@ describe("Review fixes (DESIGN-v2 §6)", () => {
     const qris = await startPayment(c.o.owner, String(r!.id), "test_qris");
     expect((await db()`select status from payments where id = ${va}`)[0]!.status).toBe("expired");
     await simulatePayment(c.o.owner, qris, "paid");
-    await simulatePayment(c.o.owner, va, "paid"); // a late callback for the expired charge
+    // A late provider callback for the expired charge (the tester's button refuses non-pending charges).
+    await expect(simulatePayment(c.o.owner, va, "paid")).rejects.toMatchObject({ key: "payments.notOpen" });
+    const { simulatedCallback } = await import("@/adapters/payments");
+    const { handleCallback } = await import("@/server/bookings");
+    const [late] = await db()`select provider_ref, amount from payments where id = ${va}`;
+    const cb = simulatedCallback(String(late!.provider_ref), Number(late!.amount), "paid", await now());
+    expect(await handleCallback(cb.payload, cb.signature)).toBe("processed");
     const pays = await db()`select status from payments where booking_id = ${bookingId} order by created_at`;
     expect(pays.map((p) => p.status)).toEqual(["refunded", "paid"]);
     expect((await reconcile(bookingId)).ok).toBe(true);

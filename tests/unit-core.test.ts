@@ -154,3 +154,17 @@ describe("quote math (§11.2 worked example, AC-M12-1)", async () => {
     expect(plan.map((p) => [p.kind, p.amount])).toEqual([["full", 92_340_000]]);
   });
 });
+
+describe("database pool on serverless hosts", () => {
+  it("keeps the pool small on Vercel, fails fast, and turns prepared statements off for the transaction pooler", async () => {
+    const { poolOptions } = await import("@/lib/db");
+    const local = poolOptions({}, "postgres://spotin@127.0.0.1:5433/spotin");
+    expect(local).toMatchObject({ max: 10, prepare: true, connect_timeout: 10 });
+    const vercel = poolOptions({ VERCEL: "1" }, "postgres://u:p@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require");
+    expect(vercel).toMatchObject({ max: 3, idle_timeout: 5, prepare: true });
+    expect(poolOptions({ VERCEL: "1", DB_POOL_MAX: "10" }).max).toBe(5);
+    expect(poolOptions({ VERCEL: "1", DB_POOL_MAX: "1" }).max).toBe(2);
+    expect(poolOptions({ VERCEL: "1" }, "postgres://u:p@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres?sslmode=require").prepare).toBe(false);
+    expect(poolOptions({ DB_PREPARE: "true" }, "postgres://u:p@host:6543/postgres").prepare).toBe(true);
+  });
+});

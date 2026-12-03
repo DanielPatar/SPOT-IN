@@ -285,6 +285,37 @@ describe("M13 agreement, M14 payments, M15/M16 documents and ledger", () => {
     expect((await db()`select 1 from notifications where event = 'booking_lapsed'`).length).toBeGreaterThan(0);
   });
 
+  it("FR-M14-01: only the organizer completes its own pending test payment; the venue can't mark it paid", async () => {
+    const c = await setup();
+    const { id } = await sendWorkedQuote(c.v.owner, c.enquiryId);
+    const bookingId = await acceptQuote(c.o.owner, id, { acceptPilotTerms: true });
+    const [dep] = await db()`select id from payment_requests where booking_id = ${bookingId}`;
+    const pid = await startPayment(c.o.owner, String(dep!.id), "test_va");
+    await expect(simulatePayment(c.v.owner, pid, "paid")).rejects.toThrow();
+    expect((await db()`select status from payments where id = ${pid}`)[0]!.status).toBe("pending");
+    // Switching method expires the first charge; it can no longer be completed.
+    await startPayment(c.o.owner, String(dep!.id), "test_qris");
+    await expect(simulatePayment(c.o.owner, pid, "paid")).rejects.toMatchObject({ key: "payments.notOpen" });
+    expect((await db()`select status from payment_requests where id = ${dep!.id as string}`)[0]!.status).toBe("open");
+  });
+
+  it("FR-M14-05: instructions that ran out can't be completed, and a deposit past its deadline gets no new instructions", async () => {
+    const c = await setup();
+    const { id } = await sendWorkedQuote(c.v.owner, c.enquiryId);
+    const bookingId = await acceptQuote(c.o.owner, id, { acceptPilotTerms: true });
+    const [dep] = await db()`select id, due_at from payment_requests where booking_id = ${bookingId}`;
+    const pid = await startPayment(c.o.owner, String(dep!.id), "test_va");
+    const [p] = await db()`select expires_at from payments where id = ${pid}`;
+    expect(new Date(p!.expires_at as Date) > (await now())).toBe(true);
+    // Past the instructions' expiry but before the deposit deadline (no job has run yet).
+    await setNow(new Date(new Date(p!.expires_at as Date).getTime() + 60_000));
+    await expect(simulatePayment(c.o.owner, pid, "paid")).rejects.toMatchObject({ key: "payments.instructionsExpired" });
+    expect((await db()`select status from payments where id = ${pid}`)[0]!.status).toBe("expired");
+    // Past the deposit deadline, before the daily deadline job lapses the booking.
+    await setNow(new Date(new Date(dep!.due_at as Date).getTime() + 60_000));
+    await expect(startPayment(c.o.owner, String(dep!.id), "test_card")).rejects.toMatchObject({ key: "payments.deadlinePassed" });
+  });
+
   it("AC-M14-1 (failure): a declined test card leaves the booking unchanged", async () => {
     const c = await setup();
     const { id } = await sendWorkedQuote(c.v.owner, c.enquiryId);

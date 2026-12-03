@@ -14,7 +14,7 @@ Real pilot users' data may leave Indonesia, so the notice must state the provide
 | Use | String | Notes |
 |---|---|---|
 | Migrations, seed, one-off scripts | Direct connection, or Session pooler (port 5432) | Needs `?sslmode=require`. Direct may be IPv6-only; use the session pooler if your network is IPv4. |
-| App runtime | Session pooler (port 5432) | Works with the app's transactions (FR-M6-07). |
+| App runtime on a long-running server | Session pooler (port 5432) | Works with the app's transactions (FR-M6-07). |
 | Serverless runtime only | Transaction pooler (port 6543) | Also set `DB_PREPARE=false`. |
 
 Put the value in `DATABASE_URL` in the host's secret store (and in a local, git-ignored `.env` for migrations).
@@ -56,12 +56,13 @@ Environment variables (Production, Preview and Development):
 
 | Key | Value |
 |---|---|
-| `DATABASE_URL` | Session pooler string with `?sslmode=require` |
+| `DATABASE_URL` | **Transaction pooler** string (port `6543`) with `?sslmode=require`. The session pooler (5432) allows only about 15 clients, and frozen serverless instances keep theirs, so pages hang once it is full. Keep 5432 for migrations. |
+| `DB_PREPARE` | `false` (set automatically when the URL uses port 6543) |
 | `APP_SECRET` | 32+ random bytes; the same value used when seeding |
 | `APP_ENV` | `demo` on the demo project, `pilot` on the pilot project |
 | `PILOT_MODE` | `on` |
 | `APP_URL` | the deployment URL |
-| `DB_POOL_MAX` | `3` — each serverless instance opens its own pool |
+| `DB_POOL_MAX` | `3` — each serverless instance opens its own pool (on Vercel the app caps it at 2–5 and defaults to 3) |
 | `DISABLE_JOB_TICKER` | `1` — the in-process ticker cannot run on serverless |
 | `CRON_SECRET` | random string; Vercel Cron sends it as the bearer token |
 | `ADMIN_EMAILS` | admin addresses, comma separated |

@@ -275,7 +275,7 @@ export function Facts({ items, cols = 1 }: { items: { k: React.ReactNode; v: Rea
 export const BOOKING_STEPS = ["accepted", "agreement", "deposit", "confirmed", "balance", "event", "settled"] as const;
 
 /** The booking loop as an ordered list — a real sequence (PRD §9.2), so numbering is meaningful. */
-export function BookingProgress({ current }: { current: number }) {
+export function BookingProgress({ current, fullPayment = false }: { current: number; fullPayment?: boolean }) {
   return (
     <ol aria-label={t("booking.progressLabel")} className="flex flex-wrap gap-1">
       {BOOKING_STEPS.map((s, i) => {
@@ -293,7 +293,7 @@ export function BookingProgress({ current }: { current: number }) {
             )}
           >
             {done ? <CheckCircle2 className="size-3" aria-hidden="true" /> : <span className="num">{i + 1}</span>}
-            {t(`booking.steps.${s}`)}
+            {t(`booking.steps.${fullPayment && s === "deposit" ? "fullPaid" : fullPayment && s === "balance" ? "noBalance" : s}`)}
           </li>
         );
       })}

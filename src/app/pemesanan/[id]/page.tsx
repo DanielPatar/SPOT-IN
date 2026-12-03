@@ -65,7 +65,7 @@ export default async function BookingWorkspacePage({ params, searchParams }: { p
       />
       <PilotEventLabel className="mb-3" />
       <div className="mb-4">
-        <BookingProgress current={bookingStep(status, agreementDone)} />
+        <BookingProgress current={bookingStep(status, agreementDone)} fullPayment={requests.some((r) => r.kind === "full")} />
       </div>
       <div className="mb-4 grid gap-3">
         {done === "agreement" ? <Notice tone="positive" className="alert-ok" title={t("agreementPanel.accepted")} /> : null}

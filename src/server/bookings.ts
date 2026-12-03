@@ -13,7 +13,7 @@ import { isOverlapError, type DayRange } from "./calendar";
 import { acceptBlocker, enquiryRanges, expireBackupsForBooking, onHoldsReleased, quoteForOrganizer } from "./quotes";
 import { post, reconcile } from "./ledger";
 import { agreementPdf, receiptPdf, storeGenerated } from "./documents";
-import { payments, simulatedCallback, validChannel, verifyCallback, type CallbackPayload, type Method } from "@/adapters/payments";
+import { isTestMode, payments, simulatedCallback, validChannel, verifyCallback, type CallbackPayload, type Method } from "@/adapters/payments";
 import type { Actor } from "./accounts";
 
 /**
@@ -189,12 +189,18 @@ export async function startPayment(actor: Actor, requestId: string, method: Meth
   if (!["test_va", "test_qris", "test_ewallet", "test_card"].includes(method)) throw new AppError("errors.invalidValue");
   const channel = validChannel(method, channelInput);
   const at = await now();
+  const dueAt = new Date(r.due_at as Date);
+  // A deposit or full payment past its deadline lapses the booking (FR-M14-05); the deadline job runs
+  // only once a day on the hosted cron, so refuse new instructions here instead of issuing ones that
+  // already expired. A late balance stays payable (the venue may extend or cancel, FR-M14-06).
+  if (dueAt <= at && r.kind !== "balance") throw new AppError("payments.deadlinePassed");
   const [pending] = await db()`select id from payments where request_id = ${requestId} and status = 'pending' and expires_at > ${at} and method = ${method}
     and coalesce(instructions->>'channel', '') = ${channel ?? ""}`;
   if (pending) return String(pending.id);
   // Only one open charge per request: switching method expires the previous instructions.
   await db()`update payments set status = 'expired' where request_id = ${requestId} and status = 'pending'`;
-  const expiresAt = new Date(Math.min(at.getTime() + 24 * 3600_000, new Date(r.due_at as Date).getTime()));
+  const dayLater = at.getTime() + 24 * 3600_000;
+  const expiresAt = new Date(dueAt > at ? Math.min(dayLater, dueAt.getTime()) : dayLater);
   const charge = await payments().createCharge({ reference: `${String(booking.reference)}-${String(r.kind)}`, amount: num(r.amount), method, channel, expiresAt, description: String(r.kind) });
   const [p] = await db()`
     insert into payments (request_id, booking_id, provider, provider_ref, method, amount, status, instructions, expires_at, created_by, created_at)
@@ -205,11 +211,22 @@ export async function startPayment(actor: Actor, requestId: string, method: Meth
 
 /** Test-mode only: the tester completes, fails or expires a sandbox payment; the simulator sends a signed callback. */
 export async function simulatePayment(actor: Actor, paymentId: string, outcome: "paid" | "failed" | "expired"): Promise<void> {
+  if (!isTestMode()) throw new PermissionError();
+  if (!["paid", "failed", "expired"].includes(outcome)) throw new AppError("errors.invalidValue");
   if (!isUuid(paymentId)) throw new PermissionError();
   const [p] = await db()`select * from payments where id = ${paymentId}`;
   if (!p) throw new PermissionError();
-  await bookingFor(actor, String(p.booking_id));
+  // Only the paying side completes its own test payment: same checks as starting it (startPayment).
+  await requireVerified(actor.userId);
+  const { side } = await bookingFor(actor, String(p.booking_id));
+  if (side !== "organizer") throw new PermissionError();
+  await requirePermission(actor.userId, "organizer", "quote.accept");
+  if (p.status !== "pending") throw new AppError("payments.notOpen");
   const at = await now();
+  if (new Date(p.expires_at as Date) <= at) {
+    await db()`update payments set status = 'expired' where id = ${paymentId} and status = 'pending'`;
+    throw new AppError("payments.instructionsExpired");
+  }
   const { payload, signature } = simulatedCallback(String(p.provider_ref), num(p.amount), outcome, at, outcome === "failed" ? "card_declined" : undefined);
   await handleCallback(payload, signature);
 }
