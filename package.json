@@ -23,6 +23,7 @@
     "jobs:tick": "tsx scripts/tick.ts",
     "pii-scan": "tsx scripts/pii-scan.ts",
     "perf:search": "tsx scripts/perf-search.ts",
+    "load:check": "tsx scripts/load-check.ts",
     "pilot:delete": "tsx scripts/pilot-delete.ts",
     "catalog:import": "tsx scripts/import-catalog.ts",
     "demo:photos": "tsx scripts/demo-photos.ts"

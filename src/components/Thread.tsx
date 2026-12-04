@@ -61,8 +61,19 @@ export function Thread({
 
   useEffect(() => {
     load();
-    const id = setInterval(load, 5000);
-    return () => clearInterval(id);
+    // Poll only while the tab is visible, and catch up as soon as it is shown again: with many users
+    // open at once, hidden tabs polling every few seconds would only add load to the server.
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") load().catch(() => {});
+    }, 5000);
+    const onShow = () => {
+      if (document.visibilityState === "visible") load().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, [load]);
 
   async function send(e: React.FormEvent) {

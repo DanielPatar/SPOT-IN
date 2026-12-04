@@ -164,7 +164,9 @@ describe("database pool on serverless hosts", () => {
     expect(vercel).toMatchObject({ max: 3, idle_timeout: 5, prepare: true });
     expect(poolOptions({ VERCEL: "1", DB_POOL_MAX: "10" }).max).toBe(5);
     expect(poolOptions({ VERCEL: "1", DB_POOL_MAX: "1" }).max).toBe(2);
-    expect(poolOptions({ VERCEL: "1" }, "postgres://u:p@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres?sslmode=require").prepare).toBe(false);
+    const txPooler = "postgres://u:p@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres?sslmode=require";
+    expect(poolOptions({ VERCEL: "1" }, txPooler)).toMatchObject({ max: 5, prepare: false });
+    expect(poolOptions({ VERCEL: "1", DB_POOL_MAX: "50" }, txPooler).max).toBe(10);
     expect(poolOptions({ DB_PREPARE: "true" }, "postgres://u:p@host:6543/postgres").prepare).toBe(true);
   });
 });

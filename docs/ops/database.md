@@ -62,7 +62,7 @@ Environment variables (Production, Preview and Development):
 | `APP_ENV` | `demo` on the demo project, `pilot` on the pilot project |
 | `PILOT_MODE` | `on` |
 | `APP_URL` | the deployment URL |
-| `DB_POOL_MAX` | `3` — each serverless instance opens its own pool (on Vercel the app caps it at 2–5 and defaults to 3) |
+| `DB_POOL_MAX` | leave unset — on Vercel the app defaults to 5 with the transaction pooler (cap 10) and 3 with the session pooler (cap 5) |
 | `DISABLE_JOB_TICKER` | `1` — the in-process ticker cannot run on serverless |
 | `CRON_SECRET` | random string; Vercel Cron sends it as the bearer token |
 | `ADMIN_EMAILS` | admin addresses, comma separated |
@@ -72,6 +72,15 @@ Environment variables (Production, Preview and Development):
 | `NOMINATIM_USER_AGENT` | must carry a real contact address, per Nominatim's policy |
 
 Leave `XENDIT_SECRET_KEY` unset; the pilot guard refuses anything but an `xnd_development_` key (FR-M14-13).
+
+### Concurrency (many users at once)
+- Code inside `db().begin(...)` must use the transaction's `sql`, never `db()`: a second connection taken while
+  the transaction holds one can use up the pool, and then every user's request hangs until Vercel returns 504.
+  The app clock (`now()`) already reads through the current transaction; in development `db()` logs a warning
+  when it is called inside one.
+- Every transaction runs with `statement_timeout` 15 s, `lock_timeout` 5 s and
+  `idle_in_transaction_session_timeout` 20 s (`TX_LIMITS` in `src/lib/db.ts`), so a stuck request fails with an
+  error and releases its locks instead of freezing other users.
 
 Run the migration from a shell with those values (`npx vercel env pull .env.local` fetches them), not from the
 build: the build must not mutate the schema.

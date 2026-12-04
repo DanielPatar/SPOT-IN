@@ -1,4 +1,4 @@
-import { db } from "./db";
+import { currentTx, db } from "./db";
 import { config } from "./config";
 
 /**
@@ -12,7 +12,8 @@ const CACHE_MS = 1000;
 export async function clockOffsetMs(): Promise<number> {
   if (!config().demoClockEnabled) return 0;
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.offsetMs;
-  const rows = await db()`select value from settings where key = 'demo_clock_offset_ms'`;
+  // Inside a transaction, read on its connection: asking the pool for a second one can deadlock it.
+  const rows = await (currentTx() ?? db())`select value from settings where key = 'demo_clock_offset_ms'`;
   const offsetMs = rows[0] ? Number(rows[0].value) : 0;
   cache = { offsetMs, at: Date.now() };
   return offsetMs;
