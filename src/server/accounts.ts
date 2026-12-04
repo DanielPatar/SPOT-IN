@@ -83,6 +83,13 @@ export async function recordConsents(userId: string, ip: string | null, sql: Tx 
   }
 }
 
+/**
+ * Limits per IP address. A whole campus or office Wi-Fi often shares one public IP, so a class testing
+ * together (the team, then a lecturer) must not hit these; brute force is still stopped by the per-email
+ * limits (login 10 per 15 min, magic link 5 per 15 min, reset 5 per hour).
+ */
+export const IP_LIMITS = { signupPerHour: 50, loginPer15Min: 150, magicLinkPer15Min: 100 } as const;
+
 /** FR-M1-01, FR-M1-09, FR-M1-11, FR-M38-02, FR-M38-03, FR-M38-09 */
 export async function signUp(input: {
   name: string;
@@ -93,7 +100,7 @@ export async function signUp(input: {
   ip?: string | null;
 }): Promise<{ userId: string }> {
   const email = normalizeEmail(input.email);
-  if (input.ip) await enforce(`signup:${input.ip}`, 10, 3600);
+  if (input.ip) await enforce(`signup:${input.ip}`, IP_LIMITS.signupPerHour, 3600);
   if (!input.name.trim()) throw new AppError("errors.nameRequired");
   if (!isEmail(email)) throw new AppError("errors.emailInvalid");
   if (input.password && input.password.length < MIN_PASSWORD) throw new AppError("errors.passwordTooShort", { min: MIN_PASSWORD });
@@ -140,7 +147,7 @@ export async function verifyEmail(token: string): Promise<string> {
 export async function login(input: { email: string; password: string; ip?: string | null }): Promise<string> {
   const email = normalizeEmail(input.email);
   await enforce(`login:${email}`, 10, 900);
-  if (input.ip) await enforce(`login-ip:${input.ip}`, 30, 900);
+  if (input.ip) await enforce(`login-ip:${input.ip}`, IP_LIMITS.loginPer15Min, 900);
   const [u] = await db()`select id, password_hash, status from users where email = ${email}`;
   const ok = u?.password_hash ? await argonVerify(String(u.password_hash), input.password) : false;
   if (!u || !ok) throw new AppError("auth.invalidCredentials");
@@ -152,7 +159,7 @@ export async function login(input: { email: string; password: string; ip?: strin
 export async function requestMagicLink(emailInput: string, ip?: string | null): Promise<void> {
   const email = normalizeEmail(emailInput);
   await enforce(`magic:${email}`, 5, 900);
-  if (ip) await enforce(`magic-ip:${ip}`, 20, 900);
+  if (ip) await enforce(`magic-ip:${ip}`, IP_LIMITS.magicLinkPer15Min, 900);
   const [u] = await db()`select id, status from users where email = ${email}`;
   if (!u || u.status !== "active") return;
   const token = await issueToken(db(), "magic_link", String(u.id), email, MAGIC_TTL_MIN * 60_000);
